@@ -73,6 +73,14 @@ The GUI has three tabs:
 
 The Configure tab can save these monitor settings to a JSON file with **Save JSON** and restore them later with **Load JSON**. The saved configuration contains channel names, sample rate, and input voltage range.
 
+The **Profiles** tab maps selected DAQ channels to meaningful measurements. Each mapping supports a label, units, scale, offset, and enabled state. The adjusted value is calculated as:
+
+```text
+adjusted = raw_voltage * scale + offset
+```
+
+Profile JSON files can be saved and loaded independently of the acquisition settings. When recording, CSV output contains both `{channel}_raw_V` columns and adjusted measurement columns.
+
 The acquisition runs on a background thread so the interface remains responsive.
 
 ## Continuous CSV logger

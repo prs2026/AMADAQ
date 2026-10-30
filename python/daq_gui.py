@@ -47,6 +47,11 @@ class DaqGui:
         self.channels = list(DEFAULT_CHANNELS)
         self.sample_rate = DEFAULT_SAMPLE_RATE
         self.input_range = DEFAULT_INPUT_RANGE
+        self.profile_name = "default"
+        self.profile_entries: dict[str, dict] = {
+            channel: self._default_profile_entry(channel)
+            for channel in self.channels
+        }
         self.available_channels: list[str] = []
         self.devices: dict[str, object] = {}
 
@@ -56,6 +61,7 @@ class DaqGui:
         self.log_file = None
         self.log_writer = None
         self.log_path: Path | None = None
+        self.record_entries: list[dict] = []
 
         self._build_notebook()
         self._update_gui()
@@ -68,13 +74,16 @@ class DaqGui:
         self.monitor_tab = ttk.Frame(self.notebook, padding=8)
         self.discovery_tab = ttk.Frame(self.notebook, padding=8)
         self.config_tab = ttk.Frame(self.notebook, padding=8)
+        self.profile_tab = ttk.Frame(self.notebook, padding=8)
         self.notebook.add(self.monitor_tab, text="Monitor")
         self.notebook.add(self.discovery_tab, text="Discovery")
         self.notebook.add(self.config_tab, text="Configure")
+        self.notebook.add(self.profile_tab, text="Profiles")
 
         self._build_monitor_tab()
         self._build_discovery_tab()
         self._build_config_tab()
+        self._build_profile_tab()
 
     def _build_monitor_tab(self):
         controls = ttk.Frame(self.monitor_tab)
@@ -233,6 +242,100 @@ class DaqGui:
             settings, textvariable=self.config_status_var, wraplength=220
         ).grid(row=7, column=0, sticky=tk.W, pady=(12, 0))
 
+    def _build_profile_tab(self):
+        top = ttk.Frame(self.profile_tab)
+        top.pack(fill=tk.X, pady=(0, 8))
+        ttk.Label(top, text="Profile name:").pack(side=tk.LEFT)
+        self.profile_name_entry = ttk.Entry(top, width=24)
+        self.profile_name_entry.insert(0, self.profile_name)
+        self.profile_name_entry.pack(side=tk.LEFT, padx=(5, 15))
+        ttk.Button(top, text="Save Profile JSON", command=self.save_profile).pack(
+            side=tk.RIGHT, padx=(5, 0)
+        )
+        ttk.Button(top, text="Load Profile JSON", command=self.load_profile).pack(
+            side=tk.RIGHT
+        )
+        ttk.Button(
+            top, text="Apply Profile to Monitor", command=self.apply_profile
+        ).pack(side=tk.RIGHT, padx=(0, 8))
+
+        body = ttk.Frame(self.profile_tab)
+        body.pack(fill=tk.BOTH, expand=True)
+
+        available = ttk.LabelFrame(body, text="Available analog channels", padding=8)
+        available.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self.profile_channel_list = tk.Listbox(
+            available, selectmode=tk.EXTENDED, exportselection=False
+        )
+        self.profile_channel_list.pack(fill=tk.BOTH, expand=True)
+        ttk.Button(
+            available, text="Add Selected to Profile", command=self.add_profile_channels
+        ).pack(fill=tk.X, pady=(8, 0))
+
+        middle = ttk.Frame(body, padding=(10, 0))
+        middle.pack(side=tk.LEFT, fill=tk.Y)
+        ttk.Button(middle, text="Remove Selected", command=self.remove_profile_entry).pack(
+            pady=(8, 0)
+        )
+
+        configured = ttk.LabelFrame(body, text="Profile channel mappings", padding=8)
+        configured.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        columns = ("enabled", "channel", "label", "scale", "offset", "units")
+        self.profile_tree = ttk.Treeview(
+            configured, columns=columns, show="headings", height=10
+        )
+        headings = {
+            "enabled": "Use",
+            "channel": "DAQ channel",
+            "label": "Meaningful name",
+            "scale": "Scale",
+            "offset": "Offset",
+            "units": "Units",
+        }
+        widths = {
+            "enabled": 45,
+            "channel": 135,
+            "label": 135,
+            "scale": 65,
+            "offset": 65,
+            "units": 65,
+        }
+        for column in columns:
+            self.profile_tree.heading(column, text=headings[column])
+            self.profile_tree.column(column, width=widths[column], anchor=tk.W)
+        self.profile_tree.pack(fill=tk.BOTH, expand=True)
+        self.profile_tree.bind("<<TreeviewSelect>>", self._profile_entry_selected)
+
+        editor = ttk.LabelFrame(configured, text="Edit selected mapping", padding=8)
+        editor.pack(fill=tk.X, pady=(8, 0))
+        self.profile_enabled_var = tk.BooleanVar(value=True)
+        self.profile_label_entry = ttk.Entry(editor, width=15)
+        self.profile_scale_entry = ttk.Entry(editor, width=8)
+        self.profile_offset_entry = ttk.Entry(editor, width=8)
+        self.profile_units_entry = ttk.Entry(editor, width=8)
+        ttk.Checkbutton(
+            editor, text="Use", variable=self.profile_enabled_var
+        ).grid(row=0, column=0, padx=(0, 8))
+        for column, text, entry in (
+            (1, "Name", self.profile_label_entry),
+            (2, "Scale", self.profile_scale_entry),
+            (3, "Offset", self.profile_offset_entry),
+            (4, "Units", self.profile_units_entry),
+        ):
+            ttk.Label(editor, text=text).grid(row=0, column=column, padx=3)
+            entry.grid(row=1, column=column, padx=3)
+        ttk.Button(
+            editor, text="Update Mapping", command=self.update_profile_entry
+        ).grid(row=1, column=5, padx=(8, 0))
+
+        self.profile_status_var = tk.StringVar(value="")
+        ttk.Label(
+            self.profile_tab,
+            textvariable=self.profile_status_var,
+            anchor=tk.W,
+            wraplength=950,
+        ).pack(fill=tk.X, pady=(8, 0))
+
     def refresh_devices(self):
         try:
             devices = list(System.local().devices)
@@ -247,6 +350,8 @@ class DaqGui:
             self._insert_device(device)
 
         self._refresh_channel_list(devices)
+        self._refresh_profile_channels()
+        self._refresh_profile_tree()
         if devices:
             self.discovery_status_var.set(f"Found {len(devices)} NI-DAQmx device(s).")
         else:
@@ -301,6 +406,129 @@ class DaqGui:
         for index, channel in enumerate(self.available_channels):
             if channel in selected:
                 self.channel_list.selection_set(index)
+
+    @staticmethod
+    def _default_profile_entry(channel):
+        return {
+            "channel": channel,
+            "label": channel,
+            "scale": 1.0,
+            "offset": 0.0,
+            "units": "V",
+            "enabled": True,
+        }
+
+    def _refresh_profile_channels(self):
+        self.profile_channel_list.delete(0, tk.END)
+        for channel in self.available_channels:
+            self.profile_channel_list.insert(tk.END, channel)
+
+    def _refresh_profile_tree(self):
+        for item in self.profile_tree.get_children():
+            self.profile_tree.delete(item)
+        for channel, entry in self.profile_entries.items():
+            self.profile_tree.insert(
+                "",
+                tk.END,
+                iid=channel,
+                values=(
+                    "yes" if entry.get("enabled", True) else "no",
+                    channel,
+                    entry.get("label", channel),
+                    entry.get("scale", 1.0),
+                    entry.get("offset", 0.0),
+                    entry.get("units", ""),
+                ),
+            )
+
+    def add_profile_channels(self):
+        selected = self.profile_channel_list.curselection()
+        if not selected:
+            messagebox.showwarning(
+                "No channels selected", "Select one or more channels to add."
+            )
+            return
+        for index in selected:
+            channel = self.profile_channel_list.get(index)
+            if channel not in self.profile_entries:
+                self.profile_entries[channel] = self._default_profile_entry(channel)
+        self._refresh_profile_tree()
+        self.profile_status_var.set("Added selected channels to the profile.")
+
+    def remove_profile_entry(self):
+        selected = self.profile_tree.selection()
+        if not selected:
+            messagebox.showwarning(
+                "No mapping selected", "Select a profile mapping to remove."
+            )
+            return
+        for item in selected:
+            self.profile_entries.pop(item, None)
+        self._refresh_profile_tree()
+        self.profile_status_var.set("Removed selected mapping(s) from the profile.")
+
+    def _profile_entry_selected(self, _event=None):
+        selected = self.profile_tree.selection()
+        if not selected:
+            return
+        entry = self.profile_entries[selected[0]]
+        self.profile_enabled_var.set(bool(entry.get("enabled", True)))
+        self.profile_label_entry.delete(0, tk.END)
+        self.profile_label_entry.insert(0, entry.get("label", selected[0]))
+        self.profile_scale_entry.delete(0, tk.END)
+        self.profile_scale_entry.insert(0, str(entry.get("scale", 1.0)))
+        self.profile_offset_entry.delete(0, tk.END)
+        self.profile_offset_entry.insert(0, str(entry.get("offset", 0.0)))
+        self.profile_units_entry.delete(0, tk.END)
+        self.profile_units_entry.insert(0, entry.get("units", ""))
+
+    def update_profile_entry(self):
+        selected = self.profile_tree.selection()
+        if not selected:
+            messagebox.showwarning(
+                "No mapping selected", "Select a profile mapping to edit."
+            )
+            return
+        channel = selected[0]
+        try:
+            scale = float(self.profile_scale_entry.get())
+            offset = float(self.profile_offset_entry.get())
+        except ValueError:
+            messagebox.showwarning("Invalid scaling", "Scale and offset must be numbers.")
+            return
+
+        label = self.profile_label_entry.get().strip() or channel
+        units = self.profile_units_entry.get().strip()
+        self.profile_entries[channel].update(
+            {
+                "label": label,
+                "scale": scale,
+                "offset": offset,
+                "units": units,
+                "enabled": self.profile_enabled_var.get(),
+            }
+        )
+        self._refresh_profile_tree()
+        self.profile_tree.selection_set(channel)
+        self.profile_status_var.set(f"Updated mapping for {channel}.")
+
+    def _active_profile_entries(self):
+        return [
+            entry for entry in self.profile_entries.values()
+            if entry.get("enabled", True)
+        ]
+
+    def _apply_profile_to_monitor(self):
+        active = self._active_profile_entries()
+        if not active:
+            messagebox.showwarning(
+                "No active channels", "Enable at least one profile mapping first."
+            )
+            return False
+        self.channels = [entry["channel"] for entry in active]
+        self._reset_plot()
+        self._update_config_summary()
+        return True
 
     def _device_selected(self, _event=None):
         selection = self.device_tree.selection()
@@ -385,12 +613,130 @@ class DaqGui:
             messagebox.showwarning("Acquisition running", "Stop acquisition first.")
             return
 
-        self.channels = channels
         self.sample_rate = rate
         self.input_range = (minimum, maximum)
-        self._reset_plot()
-        self._update_config_summary()
-        self.config_status_var.set(f"Applied {len(channels)} channel(s) to Monitor.")
+        for channel in list(self.profile_entries):
+            self.profile_entries[channel]["enabled"] = channel in channels
+        for channel in channels:
+            self.profile_entries.setdefault(
+                channel, self._default_profile_entry(channel)
+            )
+            self.profile_entries[channel]["enabled"] = True
+        self._refresh_profile_tree()
+        self._apply_profile_to_monitor()
+        self.config_status_var.set(
+            f"Applied {len(channels)} channel(s) and settings to Monitor."
+        )
+
+    def apply_profile(self):
+        if self.running:
+            messagebox.showwarning("Acquisition running", "Stop acquisition first.")
+            return
+        if self._apply_profile_to_monitor():
+            self.profile_status_var.set(
+                f"Applied profile '{self.profile_name}' to Monitor."
+            )
+
+    def save_profile(self):
+        path = filedialog.asksaveasfilename(
+            title="Save measurement profile",
+            defaultextension=".json",
+            filetypes=[("JSON files", "*.json"), ("All files", "*.*")],
+            initialfile=f"{self.profile_name or 'measurement_profile'}.json",
+        )
+        if not path:
+            return
+        name = self.profile_name_entry.get().strip() or "measurement_profile"
+        mappings = list(self.profile_entries.values())
+        if not mappings:
+            messagebox.showwarning("Empty profile", "Add at least one channel mapping first.")
+            return
+        configuration = {
+            "format": "AMADAQ measurement profile",
+            "version": 1,
+            "name": name,
+            "channels": mappings,
+        }
+        try:
+            with open(path, "w", encoding="utf-8") as file:
+                json.dump(configuration, file, indent=2)
+                file.write("\n")
+            self.profile_name = name
+            self.profile_name_entry.delete(0, tk.END)
+            self.profile_name_entry.insert(0, name)
+            self.profile_status_var.set(f"Saved profile: {path}")
+        except OSError as exc:
+            messagebox.showerror("Could not save profile", str(exc))
+
+    def load_profile(self):
+        if self.running:
+            messagebox.showwarning(
+                "Acquisition running", "Stop acquisition before loading a profile."
+            )
+            return
+        path = filedialog.askopenfilename(
+            title="Load measurement profile",
+            filetypes=[("JSON files", "*.json"), ("All files", "*.*")],
+        )
+        if not path:
+            return
+        try:
+            with open(path, "r", encoding="utf-8") as file:
+                configuration = json.load(file)
+            name, entries = self._parse_profile(configuration)
+        except (OSError, json.JSONDecodeError, ValueError, TypeError) as exc:
+            messagebox.showerror("Invalid measurement profile", str(exc))
+            return
+
+        self.profile_name = name
+        self.profile_name_entry.delete(0, tk.END)
+        self.profile_name_entry.insert(0, name)
+        self.profile_entries = {entry["channel"]: entry for entry in entries}
+        self._refresh_profile_tree()
+        if self._apply_profile_to_monitor():
+            self.profile_status_var.set(f"Loaded and applied profile: {path}")
+
+    @staticmethod
+    def _parse_profile(configuration):
+        if not isinstance(configuration, dict):
+            raise ValueError("The JSON root must be an object.")
+        name = str(configuration.get("name", "measurement_profile")).strip()
+        if not name:
+            name = "measurement_profile"
+        raw_entries = configuration.get("channels")
+        if not isinstance(raw_entries, list) or not raw_entries:
+            raise ValueError("'channels' must be a non-empty list.")
+
+        entries = []
+        seen = set()
+        for raw_entry in raw_entries:
+            if not isinstance(raw_entry, dict):
+                raise ValueError("Each channel mapping must be an object.")
+            channel = raw_entry.get("channel")
+            if not isinstance(channel, str) or not channel.strip():
+                raise ValueError("Each mapping needs a channel name.")
+            channel = channel.strip()
+            if channel in seen:
+                raise ValueError(f"Duplicate channel mapping: {channel}")
+            seen.add(channel)
+            try:
+                scale = float(raw_entry.get("scale", 1.0))
+                offset = float(raw_entry.get("offset", 0.0))
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"Invalid scale or offset for {channel}.") from exc
+            entries.append(
+                {
+                    "channel": channel,
+                    "label": str(raw_entry.get("label", channel)).strip() or channel,
+                    "scale": scale,
+                    "offset": offset,
+                    "units": str(raw_entry.get("units", "")).strip(),
+                    "enabled": bool(raw_entry.get("enabled", True)),
+                }
+            )
+        if not any(entry["enabled"] for entry in entries):
+            raise ValueError("Enable at least one channel mapping.")
+        return name, entries
 
     def save_config(self):
         path = filedialog.asksaveasfilename(
@@ -445,6 +791,14 @@ class DaqGui:
         self.channels = channels
         self.sample_rate = rate
         self.input_range = input_range
+        for channel in list(self.profile_entries):
+            self.profile_entries[channel]["enabled"] = channel in channels
+        for channel in channels:
+            self.profile_entries.setdefault(
+                channel, self._default_profile_entry(channel)
+            )
+            self.profile_entries[channel]["enabled"] = True
+        self._refresh_profile_tree()
         self.rate_entry.delete(0, tk.END)
         self.rate_entry.insert(0, str(rate))
         self.min_entry.delete(0, tk.END)
@@ -491,6 +845,7 @@ class DaqGui:
 
     def _update_config_summary(self):
         self.config_summary_var.set(
+            f"Profile: {self.profile_name}   |   "
             f"Channels: {', '.join(self.channels)}   |   "
             f"Rate: {self.sample_rate:g} Hz/channel   |   "
             f"Range: {self.input_range[0]:g} to {self.input_range[1]:g} V"
@@ -499,10 +854,15 @@ class DaqGui:
     def start_acquisition(self):
         if self.running:
             return
-        if not self.channels:
-            messagebox.showwarning("No channels", "Configure at least one channel first.")
+        active_entries = self._active_profile_entries()
+        if not active_entries:
+            messagebox.showwarning(
+                "No active channels", "Enable at least one profile mapping first."
+            )
             return
 
+        self.channels = [entry["channel"] for entry in active_entries]
+        self.record_entries = [dict(entry) for entry in active_entries]
         self._reset_plot()
         self._open_log()
         self.stop_event.clear()
@@ -515,22 +875,25 @@ class DaqGui:
 
     def _acquisition_worker(self):
         try:
+            channels = [entry["channel"] for entry in self.record_entries]
+            sample_rate = self.sample_rate
+            input_range = self.input_range
             with nidaqmx.Task() as task:
-                for channel in self.channels:
+                for channel in channels:
                     task.ai_channels.add_ai_voltage_chan(
                         channel,
-                        min_val=self.input_range[0],
-                        max_val=self.input_range[1],
+                        min_val=input_range[0],
+                        max_val=input_range[1],
                     )
                 task.timing.cfg_samp_clk_timing(
-                    rate=self.sample_rate,
+                    rate=sample_rate,
                     sample_mode=AcquisitionType.CONTINUOUS,
-                    samps_per_chan=max(int(self.sample_rate * 10), READ_CHUNK_SIZE),
+                    samps_per_chan=max(int(sample_rate * 10), READ_CHUNK_SIZE),
                 )
 
                 reader = AnalogMultiChannelReader(task.in_stream)
                 samples = np.zeros(
-                    (len(self.channels), READ_CHUNK_SIZE), dtype=np.float64
+                    (len(channels), READ_CHUNK_SIZE), dtype=np.float64
                 )
                 sample_index = 0
                 task.start()
@@ -545,7 +908,7 @@ class DaqGui:
                     chunk = samples.copy()
                     timestamps = (
                         sample_index + np.arange(READ_CHUNK_SIZE)
-                    ) / self.sample_rate
+                    ) / sample_rate
                     sample_index += READ_CHUNK_SIZE
                     try:
                         self.data_queue.put_nowait(("data", timestamps, chunk))
@@ -583,10 +946,19 @@ class DaqGui:
         self.root.after(50, self._update_gui)
 
     def _consume_data(self, timestamps, samples):
+        scales = np.array(
+            [entry.get("scale", 1.0) for entry in self.record_entries],
+            dtype=float,
+        )[:, None]
+        offsets = np.array(
+            [entry.get("offset", 0.0) for entry in self.record_entries],
+            dtype=float,
+        )[:, None]
+        adjusted_samples = samples * scales + offsets
         self.time_data = np.concatenate((self.time_data, timestamps))
         for index in range(len(self.channels)):
             self.value_data[index] = np.concatenate(
-                (self.value_data[index], samples[index])
+                (self.value_data[index], adjusted_samples[index])
             )
 
         maximum_samples = max(1, int(self.sample_rate * DISPLAY_SECONDS))
@@ -595,8 +967,11 @@ class DaqGui:
         for index, line in enumerate(self.lines):
             line.set_data(self.time_data, self.value_data[index])
             if len(self.value_data[index]):
+                entry = self.record_entries[index]
+                units = f" {entry.get('units', '')}" if entry.get("units") else ""
                 self.value_vars[index].set(
-                    f"{self.channels[index]}: {self.value_data[index][-1]:.5f}"
+                    f"{entry.get('label', self.channels[index])}: "
+                    f"{self.value_data[index][-1]:.5f}{units}"
                 )
 
         if len(self.time_data):
@@ -607,7 +982,7 @@ class DaqGui:
             self.axes.relim()
             self.axes.autoscale_view(scalex=False, scaley=True)
             self.canvas.draw_idle()
-        self._write_log(timestamps, samples)
+        self._write_log(timestamps, samples, adjusted_samples)
 
     def _reset_plot(self):
         self.time_data = np.array([], dtype=float)
@@ -616,7 +991,11 @@ class DaqGui:
             child.destroy()
         self.value_vars = []
         for channel in self.channels:
-            value_var = tk.StringVar(value=f"{channel}: ---")
+            entry = self.profile_entries.get(channel, self._default_profile_entry(channel))
+            units = f" {entry.get('units', '')}" if entry.get("units") else ""
+            value_var = tk.StringVar(
+                value=f"{entry.get('label', channel)}: ---{units}"
+            )
             self.value_vars.append(value_var)
             ttk.Label(self.values_frame, textvariable=value_var).pack(
                 side=tk.LEFT, padx=(0, 15)
@@ -629,7 +1008,8 @@ class DaqGui:
         self.axes.grid(True)
         self.lines = []
         for channel in self.channels:
-            line, = self.axes.plot([], [], label=channel)
+            entry = self.profile_entries.get(channel, self._default_profile_entry(channel))
+            line, = self.axes.plot([], [], label=entry.get("label", channel))
             self.lines.append(line)
         if self.lines:
             self.axes.legend(loc="upper right")
@@ -641,13 +1021,24 @@ class DaqGui:
         self.log_path = LOG_DIRECTORY / f"measurement_{stamp}.csv"
         self.log_file = self.log_path.open("w", newline="")
         self.log_writer = csv.writer(self.log_file)
-        self.log_writer.writerow(["time_seconds", *self.channels])
+        raw_columns = [f"{entry['channel']}_raw_V" for entry in self.record_entries]
+        adjusted_columns = [
+            f"{entry.get('label', entry['channel'])}_adjusted"
+            for entry in self.record_entries
+        ]
+        self.log_writer.writerow(["time_seconds", *raw_columns, *adjusted_columns])
 
-    def _write_log(self, timestamps, samples):
+    def _write_log(self, timestamps, raw_samples, adjusted_samples):
         if self.log_writer is None:
             return
         for index, timestamp in enumerate(timestamps):
-            self.log_writer.writerow([timestamp, *samples[:, index]])
+            self.log_writer.writerow(
+                [
+                    timestamp,
+                    *raw_samples[:, index],
+                    *adjusted_samples[:, index],
+                ]
+            )
         self.log_file.flush()
 
     def _close_log(self):
