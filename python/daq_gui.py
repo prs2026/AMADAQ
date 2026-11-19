@@ -25,6 +25,7 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 
 
 LOG_DIRECTORY = Path("logs")
+CALIBRATION_FILE = Path("calibrations.json")
 DEFAULT_CHANNELS = ["cDAQ1Mod1/ai0"]
 DEFAULT_SAMPLE_RATE = 1000.0
 DEFAULT_INPUT_RANGE = (-10.0, 10.0)
@@ -52,6 +53,8 @@ class DaqGui:
             channel: self._default_profile_entry(channel)
             for channel in self.channels
         }
+        self.calibrations = self._load_calibrations()
+        self._apply_saved_calibrations_to_profile()
         self.available_channels: list[str] = []
         self.devices: dict[str, object] = {}
 
@@ -62,6 +65,9 @@ class DaqGui:
         self.log_writer = None
         self.log_path: Path | None = None
         self.record_entries: list[dict] = []
+        self.latest_raw_values: dict[str, float] = {}
+        self.calibration_points: list[tuple[float, float]] = []
+        self.calibration_channel = ""
 
         self._build_notebook()
         self._update_gui()
@@ -75,15 +81,18 @@ class DaqGui:
         self.discovery_tab = ttk.Frame(self.notebook, padding=8)
         self.config_tab = ttk.Frame(self.notebook, padding=8)
         self.profile_tab = ttk.Frame(self.notebook, padding=8)
+        self.calibration_tab = ttk.Frame(self.notebook, padding=8)
         self.notebook.add(self.monitor_tab, text="Monitor")
         self.notebook.add(self.discovery_tab, text="Discovery")
         self.notebook.add(self.config_tab, text="Configure")
         self.notebook.add(self.profile_tab, text="Profiles")
+        self.notebook.add(self.calibration_tab, text="Calibrate")
 
         self._build_monitor_tab()
         self._build_discovery_tab()
         self._build_config_tab()
         self._build_profile_tab()
+        self._build_calibration_tab()
 
     def _build_monitor_tab(self):
         controls = ttk.Frame(self.monitor_tab)
@@ -336,6 +345,80 @@ class DaqGui:
             wraplength=950,
         ).pack(fill=tk.X, pady=(8, 0))
 
+    def _build_calibration_tab(self):
+        controls = ttk.Frame(self.calibration_tab)
+        controls.pack(fill=tk.X, pady=(0, 8))
+
+        ttk.Label(controls, text="Channel:").pack(side=tk.LEFT)
+        self.calibration_channel_var = tk.StringVar()
+        self.calibration_channel_combo = ttk.Combobox(
+            controls,
+            textvariable=self.calibration_channel_var,
+            state="readonly",
+            width=24,
+        )
+        self.calibration_channel_combo.pack(side=tk.LEFT, padx=(5, 15))
+        self.calibration_channel_combo.bind(
+            "<<ComboboxSelected>>", self._calibration_channel_changed
+        )
+
+        ttk.Label(controls, text="Current raw voltage:").pack(side=tk.LEFT)
+        self.calibration_raw_var = tk.StringVar(value="---")
+        ttk.Label(controls, textvariable=self.calibration_raw_var, width=14).pack(
+            side=tk.LEFT, padx=(5, 15)
+        )
+        ttk.Label(controls, text="Measured value:").pack(side=tk.LEFT)
+        self.calibration_measured_entry = ttk.Entry(controls, width=12)
+        self.calibration_measured_entry.pack(side=tk.LEFT, padx=(5, 5))
+        ttk.Button(controls, text="Capture", command=self.capture_calibration_point).pack(
+            side=tk.LEFT, padx=(0, 5)
+        )
+        ttk.Button(
+            controls, text="Complete Calibration", command=self.complete_calibration
+        ).pack(side=tk.LEFT, padx=(10, 5))
+        ttk.Button(controls, text="Clear Points", command=self.clear_calibration).pack(
+            side=tk.LEFT
+        )
+
+        self.calibration_status_var = tk.StringVar(value="")
+        ttk.Label(
+            self.calibration_tab,
+            textvariable=self.calibration_status_var,
+            anchor=tk.W,
+        ).pack(fill=tk.X, pady=(0, 6))
+
+        body = ttk.Frame(self.calibration_tab)
+        body.pack(fill=tk.BOTH, expand=True)
+
+        points_frame = ttk.LabelFrame(body, text="Captured calibration points", padding=8)
+        points_frame.pack(side=tk.LEFT, fill=tk.Y, padx=(0, 8))
+        self.calibration_tree = ttk.Treeview(
+            points_frame,
+            columns=("point", "raw", "measured"),
+            show="headings",
+            height=20,
+        )
+        for column, heading, width in (
+            ("point", "#", 45),
+            ("raw", "Raw voltage", 110),
+            ("measured", "Measured", 110),
+        ):
+            self.calibration_tree.heading(column, text=heading)
+            self.calibration_tree.column(column, width=width, anchor=tk.W)
+        self.calibration_tree.pack(fill=tk.Y, expand=True)
+
+        plot_frame = ttk.LabelFrame(body, text="Calibration regression", padding=8)
+        plot_frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self.calibration_figure, self.calibration_axes = plt.subplots(figsize=(7, 5))
+        self.calibration_figure.subplots_adjust(
+            bottom=0.12, left=0.11, right=0.97, top=0.92
+        )
+        self.calibration_canvas = FigureCanvasTkAgg(
+            self.calibration_figure, master=plot_frame
+        )
+        self.calibration_canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
+        self._reset_calibration_plot()
+
     def refresh_devices(self):
         try:
             devices = list(System.local().devices)
@@ -352,6 +435,7 @@ class DaqGui:
         self._refresh_channel_list(devices)
         self._refresh_profile_channels()
         self._refresh_profile_tree()
+        self._refresh_calibration_channels()
         if devices:
             self.discovery_status_var.set(f"Found {len(devices)} NI-DAQmx device(s).")
         else:
@@ -422,6 +506,19 @@ class DaqGui:
         self.profile_channel_list.delete(0, tk.END)
         for channel in self.available_channels:
             self.profile_channel_list.insert(tk.END, channel)
+
+    def _refresh_calibration_channels(self):
+        channels = list(self.available_channels)
+        for channel in self.profile_entries:
+            if channel not in channels:
+                channels.append(channel)
+        self.calibration_channel_combo["values"] = channels
+        current = self.calibration_channel_var.get()
+        if current not in channels:
+            current = channels[0] if channels else ""
+            self.calibration_channel_var.set(current)
+        if current != self.calibration_channel:
+            self._calibration_channel_changed()
 
     def _refresh_profile_tree(self):
         for item in self.profile_tree.get_children():
@@ -529,6 +626,179 @@ class DaqGui:
         self._reset_plot()
         self._update_config_summary()
         return True
+
+    @staticmethod
+    def _load_calibrations():
+        if not CALIBRATION_FILE.exists():
+            return {}
+        try:
+            with CALIBRATION_FILE.open("r", encoding="utf-8") as file:
+                data = json.load(file)
+            return data if isinstance(data, dict) else {}
+        except (OSError, json.JSONDecodeError, TypeError):
+            return {}
+
+    def _apply_saved_calibrations_to_profile(self):
+        for channel, calibration in self.calibrations.items():
+            self.profile_entries.setdefault(channel, self._default_profile_entry(channel))
+            try:
+                self.profile_entries[channel]["scale"] = float(calibration["scale"])
+                self.profile_entries[channel]["offset"] = float(calibration["offset"])
+            except (KeyError, TypeError, ValueError):
+                continue
+
+    def _calibration_channel_changed(self, _event=None):
+        channel = self.calibration_channel_var.get()
+        if not channel:
+            self.calibration_channel = ""
+            self.calibration_raw_var.set("---")
+            return
+        if channel != self.calibration_channel:
+            self.calibration_channel = channel
+            self.calibration_points = []
+            self._refresh_calibration_points()
+            self._reset_calibration_plot()
+        self._update_calibration_readout()
+
+    def _update_calibration_readout(self):
+        channel = self.calibration_channel_var.get()
+        if not channel:
+            self.root.after(500, self._update_calibration_readout)
+            return
+
+        raw_value = self.latest_raw_values.get(channel)
+        if raw_value is None and not self.running:
+            try:
+                with nidaqmx.Task() as task:
+                    task.ai_channels.add_ai_voltage_chan(
+                        channel,
+                        min_val=self.input_range[0],
+                        max_val=self.input_range[1],
+                    )
+                    raw_value = float(task.read())
+            except Exception as exc:
+                self.calibration_raw_var.set("unavailable")
+                self.calibration_status_var.set(f"Readout error: {exc}")
+
+        if raw_value is not None:
+            self.calibration_raw_var.set(f"{raw_value:.6g} V")
+        self.root.after(500, self._update_calibration_readout)
+
+    def capture_calibration_point(self):
+        channel = self.calibration_channel_var.get()
+        if not channel:
+            messagebox.showwarning("No channel", "Select a channel first.")
+            return
+        try:
+            measured = float(self.calibration_measured_entry.get())
+        except ValueError:
+            messagebox.showwarning("Invalid measured value", "Enter a numeric measured value.")
+            return
+
+        raw_value = self.latest_raw_values.get(channel)
+        if raw_value is None:
+            try:
+                with nidaqmx.Task() as task:
+                    task.ai_channels.add_ai_voltage_chan(
+                        channel,
+                        min_val=self.input_range[0],
+                        max_val=self.input_range[1],
+                    )
+                    raw_value = float(task.read())
+            except Exception as exc:
+                messagebox.showerror("Could not read channel", str(exc))
+                return
+
+        self.calibration_points.append((raw_value, measured))
+        self._refresh_calibration_points()
+        self._plot_calibration()
+        self.calibration_status_var.set(
+            f"Captured raw {raw_value:.6g} V = measured {measured:.6g}."
+        )
+
+    def _refresh_calibration_points(self):
+        for item in self.calibration_tree.get_children():
+            self.calibration_tree.delete(item)
+        for index, (raw_value, measured) in enumerate(self.calibration_points, 1):
+            self.calibration_tree.insert(
+                "", tk.END, values=(index, f"{raw_value:.8g}", f"{measured:.8g}")
+            )
+
+    def _reset_calibration_plot(self):
+        self.calibration_axes.clear()
+        self.calibration_axes.set_title("Measured value vs. raw voltage")
+        self.calibration_axes.set_xlabel("Raw voltage (V)")
+        self.calibration_axes.set_ylabel("Measured value")
+        self.calibration_axes.grid(True)
+        self.calibration_canvas.draw_idle()
+
+    def _plot_calibration(self):
+        self._reset_calibration_plot()
+        if not self.calibration_points:
+            return
+        raw_values = np.array([point[0] for point in self.calibration_points])
+        measured_values = np.array([point[1] for point in self.calibration_points])
+        self.calibration_axes.scatter(raw_values, measured_values, label="Captured")
+        if len(self.calibration_points) >= 2 and len(np.unique(raw_values)) >= 2:
+            slope, offset = np.polyfit(raw_values, measured_values, 1)
+            line_x = np.linspace(raw_values.min(), raw_values.max(), 100)
+            self.calibration_axes.plot(
+                line_x,
+                slope * line_x + offset,
+                label=f"Fit: y = {slope:.6g}x + {offset:.6g}",
+            )
+            self.calibration_axes.legend(loc="best")
+        self.calibration_canvas.draw_idle()
+
+    def clear_calibration(self):
+        self.calibration_points = []
+        self._refresh_calibration_points()
+        self._reset_calibration_plot()
+        self.calibration_status_var.set("Calibration points cleared.")
+
+    def complete_calibration(self):
+        if self.running:
+            messagebox.showwarning(
+                "Acquisition running", "Stop recording before completing calibration."
+            )
+            return
+        channel = self.calibration_channel_var.get()
+        if len(self.calibration_points) < 2:
+            messagebox.showwarning(
+                "Not enough points", "Capture at least two calibration points."
+            )
+            return
+        raw_values = np.array([point[0] for point in self.calibration_points])
+        measured_values = np.array([point[1] for point in self.calibration_points])
+        if len(np.unique(raw_values)) < 2:
+            messagebox.showwarning(
+                "Insufficient range", "Calibration points must have different raw values."
+            )
+            return
+
+        slope, offset = np.polyfit(raw_values, measured_values, 1)
+        self.calibrations[channel] = {
+            "scale": float(slope),
+            "offset": float(offset),
+            "updated": datetime.now().isoformat(timespec="seconds"),
+        }
+        self.profile_entries.setdefault(channel, self._default_profile_entry(channel))
+        self.profile_entries[channel].update(
+            {"scale": float(slope), "offset": float(offset), "enabled": True}
+        )
+        try:
+            with CALIBRATION_FILE.open("w", encoding="utf-8") as file:
+                json.dump(self.calibrations, file, indent=2)
+                file.write("\n")
+        except OSError as exc:
+            messagebox.showerror("Could not save calibration", str(exc))
+            return
+
+        self._refresh_profile_tree()
+        self._apply_profile_to_monitor()
+        self.calibration_status_var.set(
+            f"Saved {channel}: adjusted = {slope:.8g} * raw + {offset:.8g}."
+        )
 
     def _device_selected(self, _event=None):
         selection = self.device_tree.selection()
@@ -692,6 +962,7 @@ class DaqGui:
         self.profile_name_entry.delete(0, tk.END)
         self.profile_name_entry.insert(0, name)
         self.profile_entries = {entry["channel"]: entry for entry in entries}
+        self._apply_saved_calibrations_to_profile()
         self._refresh_profile_tree()
         if self._apply_profile_to_monitor():
             self.profile_status_var.set(f"Loaded and applied profile: {path}")
@@ -946,6 +1217,8 @@ class DaqGui:
         self.root.after(50, self._update_gui)
 
     def _consume_data(self, timestamps, samples):
+        for index, channel in enumerate(self.channels):
+            self.latest_raw_values[channel] = float(samples[index, -1])
         scales = np.array(
             [entry.get("scale", 1.0) for entry in self.record_entries],
             dtype=float,

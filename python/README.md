@@ -81,6 +81,8 @@ adjusted = raw_voltage * scale + offset
 
 Profile JSON files can be saved and loaded independently of the acquisition settings. When recording, CSV output contains both `{channel}_raw_V` columns and adjusted measurement columns.
 
+The **Calibrate** tab supports transducer calibration. Select a channel, enter the known measured value, and press **Capture** for each calibration point. **Complete Calibration** fits a line of the form `adjusted = scale * raw + offset`, saves the coefficients to `calibrations.json`, and updates that channel's profile mapping. Saved coefficients are loaded automatically when the GUI starts.
+
 The acquisition runs on a background thread so the interface remains responsive.
 
 ## Continuous CSV logger
