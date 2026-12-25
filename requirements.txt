@@ -1,0 +1,4 @@
+numpy
+matplotlib
+libusb1
+nidaqmx

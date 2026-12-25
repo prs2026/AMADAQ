@@ -1,1 +1,6 @@
 __pycache__/
+.venv/
+recordings/
+/calibrations.json
+python/calibrations.json
+python/logs/

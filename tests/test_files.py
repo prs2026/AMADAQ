@@ -6,6 +6,7 @@ import struct
 import sys
 import tempfile
 import threading
+import time
 import unittest
 
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
@@ -36,6 +37,8 @@ class Simulated(Model):
                 if q.qsize() < 50:
                     q.put(struct.pack(f"<{size // 2}H", *((n + i) & 0xFFFF for i in range(size // 2))))
                     n += size // 2
+                else:
+                    time.sleep(0.001)
         t = threading.Thread(target=feed, daemon=True)
         t.start()
 

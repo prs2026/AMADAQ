@@ -1,0 +1,117 @@
+"""Drives the real window with the simulated device."""
+import json
+import pathlib
+import sys
+import tempfile
+import time
+import tkinter as tk
+import unittest
+from unittest import mock
+
+sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
+from amadaq import app, files  # noqa: E402
+from test_amadaq import OLD_PROFILE  # noqa: E402
+
+
+class Window(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = pathlib.Path(tmp.name)
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as e:
+            self.skipTest(str(e))
+        self.root.withdraw()
+        self.dialogs = []
+        for p in (mock.patch.object(app, "CALIBRATION_FILE", self.dir / "cal.json"),
+                  mock.patch.object(app, "OLD_CALIBRATION_FILE", self.dir / "none.json"),
+                  mock.patch.object(app, "KINDS", (), create=True),
+                  mock.patch("amadaq.devices.KINDS", ())):
+            p.start()
+            self.addCleanup(p.stop)
+        for name in ("showwarning", "showerror"):
+            p = mock.patch.object(app.messagebox, name, lambda *a: self.dialogs.append(a))
+            p.start()
+            self.addCleanup(p.stop)
+        self.root.report_callback_exception = lambda *a: self.dialogs.append(a)
+        self.app = app.App(self.root, simulated=True, folder=self.dir)
+        self.wait(lambda: self.app.available_channels)
+
+    def wait(self, ready, seconds=10):
+        end = time.monotonic() + seconds
+        while not ready():
+            self.assertLess(time.monotonic(), end, "timed out")
+            self.root.update()
+            time.sleep(0.01)
+
+    def spin(self, seconds):
+        end = time.monotonic() + seconds
+        self.wait(lambda: time.monotonic() > end, seconds + 5)
+
+    def choose(self, *indexes):
+        self.app.channel_list.selection_clear(0, tk.END)
+        for i in indexes:
+            self.app.channel_list.selection_set(i)
+        self.app.apply_configuration()
+
+    def test_record_calibrate_and_close(self):
+        a = self.app
+        self.choose(0, 1)
+        a.start_acquisition()
+        self.spin(2)
+        self.assertIn("Running", a.status_var.get())
+        self.assertGreater(len(a.lines[1].get_xdata()), 100)
+        self.assertNotIn("---", a.value_vars[0].get())
+        a.stop_acquisition()
+        self.wait(lambda: "rows" in a.status_var.get())
+        bins, csvs = list(self.dir.glob("*.bin")), list(self.dir.glob("*.csv"))
+        self.assertEqual((len(bins), len(csvs)), (1, 1))
+        self.assertGreater(len(files.load(bins[0])[1]), 1500)
+
+        a.notebook.select(a.calibration_tab)
+        a.calibration_channel_var.set("Sim/ai1")
+        a._calibration_channel_changed()
+        for value, measured in ((1.0, 10.0), (2.0, 30.0)):
+            a.calibration_value = value
+            a.calibration_measured_entry.delete(0, tk.END)
+            a.calibration_measured_entry.insert(0, str(measured))
+            a.capture_calibration_point()
+        a.complete_calibration()
+        saved = json.loads((self.dir / "cal.json").read_text())["Sim/ai1"]
+        self.assertAlmostEqual(saved["scale"], 20)
+        self.assertAlmostEqual(a.profile_entries["Sim/ai1"]["offset"], -10)
+        a.calibration_value = None
+        self.wait(lambda: a.calibration_value is not None)  # reads the device by itself
+
+        self.choose(2)
+        a.start_acquisition()
+        self.spin(0.5)
+        a.close()
+        with self.assertRaises(tk.TclError):
+            self.root.winfo_exists()
+        self.assertTrue(all(json.loads(p.read_text())["finished"] for p in self.dir.glob("measurement_*.json")))
+        self.assertEqual(self.dialogs, [])
+
+    def test_old_profile_and_mapping_edit(self):
+        a, path = self.app, self.dir / "old.json"
+        path.write_text(json.dumps(OLD_PROFILE))
+        with mock.patch.object(app.filedialog, "askopenfilename", return_value=str(path)):
+            a.load_profile()
+        self.assertEqual(a.channels, ["cDAQ9189-1D391D8Mod5/ai5"])
+        a.profile_tree.selection_set(a.channels[0])
+        self.root.update()
+        a.profile_rate_entry.insert(0, "100")
+        a.profile_mode_var.set("diff")
+        a.update_profile_entry()
+        e = a.profile_entries[a.channels[0]]
+        self.assertEqual((e["rate"], e["mode"], e["scale"], e["filter_window"]), (100.0, "diff", 200.0, 25))
+        with mock.patch.object(app.filedialog, "asksaveasfilename", return_value=str(path)):
+            a.save_profile()
+        self.assertEqual(files.parse_profile(json.loads(path.read_text()))[1], [e])
+        self.assertEqual(self.dialogs, [])
+        a.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
