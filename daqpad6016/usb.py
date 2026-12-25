@@ -8,11 +8,17 @@ TIMEOUT = 2000  # ms
 
 
 def find_serials():
-    """Serial numbers of the connected units."""
+    """Return (serial numbers of the units that open, one error for each unit that doesn't)."""
     import usb1
+    serials, errors = [], []
     with usb1.USBContext() as ctx:
-        return [d.getSerialNumber() for d in ctx.getDeviceIterator(skip_on_error=True)
-                if (d.getVendorID(), d.getProductID()) == (VENDOR, PRODUCT)]
+        for d in ctx.getDeviceIterator(skip_on_error=True):
+            if (d.getVendorID(), d.getProductID()) == (VENDOR, PRODUCT):
+                try:
+                    serials.append(d.getSerialNumber())
+                except usb1.USBError as e:
+                    errors.append(e)
+    return serials, errors
 
 
 class UsbLink:
@@ -23,18 +29,29 @@ class UsbLink:
         self._ctx.open()
         found = [d for d in self._ctx.getDeviceIterator(skip_on_error=True)
                  if (d.getVendorID(), d.getProductID()) == (VENDOR, PRODUCT)]
+        failed = None
         for dev in found:
-            handle = dev.open()
+            try:
+                handle = dev.open()
+            except usb1.USBError as e:  # in use or without WinUSB; another unit may be the right one
+                failed = e
+                continue
             self.serial = handle.getSerialNumber()
             if serial in (None, self.serial):
                 break
             handle.close()
         else:
             self._ctx.close()
+            if failed:
+                raise failed
             raise OSError(f"No DAQPad-6016 {serial or ''} found ({len(found)} connected)")
         self._h = handle
-        handle.claimInterface(0)
-        handle.setInterfaceAltSetting(0, 2)  # the setting with all four data endpoints
+        try:
+            handle.claimInterface(0)
+            handle.setInterfaceAltSetting(0, 2)  # the setting with all four data endpoints
+        except Exception:
+            self.close()
+            raise
 
     def write(self, request, value=0, index=0, data=b""):
         self._h.controlWrite(0x40, request, value, index, data, TIMEOUT)
@@ -88,6 +105,10 @@ class UsbLink:
         return out, stop
 
     def close(self):
-        self._h.releaseInterface(0)
-        self._h.close()
-        self._ctx.close()
+        try:
+            self._h.releaseInterface(0)
+        except self._usb1.USBError:  # unplugged, or never claimed
+            pass
+        finally:
+            self._h.close()
+            self._ctx.close()
