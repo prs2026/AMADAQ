@@ -12,7 +12,7 @@ Written 2026-12-25. Moved here from pyDAQpad when the merge started the same day
 | 2 | Shared interface, simulated device, separate recording | Done. A simulated 16 x 100,000/s recording kept every sample while the plot data was held up for 3 s |
 | 3 | cDAQ backend | Written and tested with a stand-in. **Not tried on the real cDAQ** |
 | 4 | Move the window onto the interface | Written and tested with the simulated device |
-| 5 | 6016 backend | Written and tested with a stand-in. **Not tried on the real 6016 from the app** |
+| 5 | 6016 backend | Recording code tested on two real units, from 1 to 200,000 samples/s, with no errors or gaps. Not yet tried from the window, and unplugging during a recording is untested |
 | 6 | Archive pyDAQpad | Not started |
 
 **Changed from the plan below:** cDAQ recordings use the same `.bin` and `.json` files as the 6016, not TDMS. One format needs one reader, and it can be tested without hardware. NI's driver holds 10 seconds of data, and the recording runs on its own thread. The cDAQ runs in the app itself, not in a separate process.

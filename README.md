@@ -2,7 +2,7 @@
 
 Records analog inputs from an NI cDAQ and an NI DAQPad-6016 in one window.
 
-**Status:** the new app passes its tests with simulated hardware. It has not been tried on a real cDAQ or 6016 yet. The earlier cDAQ-only window is still in [python/](python/README.md) until it has.
+**Status:** recording from two real DAQPad-6016 units works, tested without the window. The cDAQ part has only been tested with a stand-in, not a real cDAQ. The earlier cDAQ-only window is still in [python/](python/README.md) until it has.
 
 ## Set up
 
@@ -30,7 +30,7 @@ They go in `recordings/`:
 
 | File | Contents |
 |---|---|
-| `measurement_….bin` | Every raw sample, before scaling and filtering |
+| `measurement_….bin` | Every raw sample, before scaling and filtering. Exception: below 640 samples/s in total, the 6016 samples faster and saves averages in volts |
 | `measurement_….json` | Channels, scaling, rate, start time and any interruptions |
 | `measurement_….csv` | Written after you stop, if "Also save CSV" is ticked. Same columns as before |
 | `amadaq.log` | Errors and reconnections, with times |
