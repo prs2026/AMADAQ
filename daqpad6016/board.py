@@ -217,8 +217,11 @@ class Board:
         raw = struct.unpack(f"<{want}h", data)
         return [[v * ch.range / 32768 for v in raw[i::n]] for i, ch in enumerate(settings.channels)]
 
-    def record(self, settings, write, seconds=None, on_progress=None):
-        """Record continuously. write(bytes) gets raw 16-bit samples. Returns the sample count."""
+    def record(self, settings, write, seconds=None, on_progress=None, stop=None):
+        """Record continuously. write(bytes) gets raw 16-bit samples. Returns the sample count.
+
+        Ends after `seconds`, on Ctrl+C, or when the threading.Event `stop` is set.
+        """
         if settings.scans:
             raise ValueError("record() needs scans=0; use seconds to limit it")
         self.configure(settings)
@@ -231,7 +234,7 @@ class Board:
         data, stop_reads = self.usb.stream(size)
         try:
             self._start(0)
-            while limit is None or total < limit:
+            while (limit is None or total < limit) and not (stop and stop.is_set()):
                 try:
                     block = data.get(timeout=1.0)
                 except queue.Empty:  # nothing arrived this second: slow rate or waiting for a trigger
@@ -252,6 +255,8 @@ class Board:
         except KeyboardInterrupt:
             pass
         finally:
-            self.stop()
-            stop_reads()
+            try:
+                self.stop()  # fails if the box was unplugged
+            finally:
+                stop_reads()
         return total // 2

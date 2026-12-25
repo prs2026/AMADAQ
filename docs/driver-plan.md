@@ -52,13 +52,13 @@ VirtualBox's recorder dropped part of the setup commands, so we made a second re
 | `logger.py` | Writes to disk on its own thread, so a slow disk can't stall the USB reads |
 | `cli.py` | `info`, `read`, `record`, `convert` commands driven by a settings file |
 
-- **Queued reads are essential.** Similar E Series boards buffer only 512 samples, about 2.6 ms at 200 kS/s, so several USB reads must always be waiting.
+- **Queued reads are essential.** The 6016 buffers only 4,096 samples (NI specification), about 20 ms at 200 kS/s, so several USB reads must always be waiting.
 - **File format:** raw 16-bit samples, plus a JSON file with the channels, ranges, rate, start time, serial number and any overrun. 200 kS/s is 0.4 MB/s, or 120 MB for 5 minutes. A converter makes CSV or NumPy files.
 - **Channels share one ADC.** The 200 kS/s total is divided between channels, and they are sampled one after another, not at the same instant.
 
 ## Steps
 
-**Status, 2026-12-25:** steps 1 to 3 are done and step 5 works. On a real unit (serial 00E099DB) on 64-bit Windows 11, our readings were within 0.1 mV of NI's. Streaming to disk was complete at every rate tried, from 10 to 200,000 samples/s. The 10-minute test for step 4 is still to be confirmed. Start triggers and the external clock are written but not tried on hardware. Pre-trigger setup matches NI's but has no way to record yet.
+**Status, 2026-12-25:** steps 1 to 4 are done and step 5 works. On a real unit (serial 00E099DB) on 64-bit Windows 11, our readings were within 0.1 mV of NI's. Streaming to disk was complete at every rate tried, from 10 to 200,000 samples/s. The 10-minute test at 200 kS/s kept all 120,000,000 samples, with two alternating channels never swapping places. Start triggers and the external clock are written but not tried on hardware. Pre-trigger setup matches NI's but has no way to record yet.
 
 | # | Step | Done when |
 |---|---|---|

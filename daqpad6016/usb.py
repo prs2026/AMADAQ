@@ -7,6 +7,14 @@ DATA_IN = 0x82
 TIMEOUT = 2000  # ms
 
 
+def find_serials():
+    """Serial numbers of the connected units."""
+    import usb1
+    with usb1.USBContext() as ctx:
+        return [d.getSerialNumber() for d in ctx.getDeviceIterator(skip_on_error=True)
+                if (d.getVendorID(), d.getProductID()) == (VENDOR, PRODUCT)]
+
+
 class UsbLink:
     def __init__(self, serial=None):
         import usb1
