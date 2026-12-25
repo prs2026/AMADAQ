@@ -4,7 +4,7 @@ So far this version has only run against a stand-in for NI's driver. Do the step
 
 Nothing here changes the laptop's settings. The only change on the chassis is that this laptop reserves it. Back up the laptop's recordings and its uncommitted AMADAQ code first, and use a separate folder for this version. Close NI MAX and the old AMADAQ window.
 
-The commands use `cDAQ9189-1D391D8`, with the NI 9205 in slot 1 and the NI 9220 in slot 2. Change them if step 2 shows otherwise.
+The commands use `cDAQ9189-1D391D8`, with the NI 9205 in slot 5 and the NI 9220 in slot 2. The modules have been moved before: the NI 9205 was in slot 1 in October 2026 and in slot 5 in November. **Use the slots that step 2 shows.**
 
 ## Without the window
 
@@ -35,7 +35,7 @@ Write the numbers down. Expected: the NI 9205 has 0.2, 1, 5 and 10 V and 250,000
 **4. A known voltage.** Connect a battery to one NI 9205 channel (single-ended) and one NI 9220 channel (differential), then use those channel numbers:
 
 ```
-python -c "from amadaq.devices.cdaq import CDaq; from amadaq.devices import Input; print(CDaq().read([Input('cDAQ9189-1D391D8Mod1/ai0'), Input('cDAQ9189-1D391D8Mod2/ai0')]))"
+python -c "from amadaq.devices.cdaq import CDaq; from amadaq.devices import Input; print(CDaq().read([Input('cDAQ9189-1D391D8Mod5/ai0'), Input('cDAQ9189-1D391D8Mod2/ai0')]))"
 ```
 
 Both match a multimeter.
@@ -77,9 +77,9 @@ Two recordings, both within about a second of the time you recorded, each ending
 
 **9. Chassis power off for 30 seconds.** The same as step 8.
 
-**10. Cable out while idle.** With nothing recording, unplug the cable for 30 seconds and plug it back in. Wait 15 seconds, then press Start. It records, without NI MAX or Refresh.
+**10. Cable out while idle.** With nothing recording, unplug the cable for 30 seconds and plug it back in. Wait 15 seconds, then press Record. It records, without NI MAX or Refresh.
 
-**11. Too many rates.** Only if there are four analog modules: give each its own rate and press Start. Three record, and the fourth says that more than three rates were asked for. With the present modules, skip this.
+**11. Too many rates.** Only if there are four analog modules: give each its own rate and press Record. Three record, and the fourth says that more than three rates were asked for. With the present modules, skip this.
 
 **12. The Ethernet drops.** Record for 30 minutes on the charger and 30 minutes on battery without touching any cable. Compare the gaps with the link losses in Windows' log.
 

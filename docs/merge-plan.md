@@ -10,7 +10,7 @@ Written 2026-12-25. Moved here from pyDAQpad when the merge started the same day
 | 0b | Back up the laptop's recordings and code | Done: 69 recordings and 3 other files, all checked, in `Documents\AMADAQ laptop backup 2026-12-25` on the development PC |
 | 1 | Bring in pyDAQpad with its history | Done |
 | 2 | Shared interface, simulated device, separate recording | Done. A simulated 16 x 100,000/s recording kept every sample while the plot data was held up for 3 s |
-| 3 | cDAQ backend | Written and tested with a stand-in. **Not tried on the real cDAQ** |
+| 3 | cDAQ backend | Written and tested with a stand-in. **Not tried on the real cDAQ**: follow [the checklist](cdaq-hardware-test.md) |
 | 4 | Move the window onto the interface | Written and tested with the simulated device |
 | 5 | 6016 backend | Recording code tested on two real units, from 1 to 200,000 samples/s, with no errors or gaps. Not yet tried from the window, and unplugging during a recording is untested |
 | 6 | Archive pyDAQpad | Not started |
