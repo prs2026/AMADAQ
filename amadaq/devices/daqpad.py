@@ -29,7 +29,10 @@ class DaqPad(Device):
     @classmethod
     def find(cls):
         from daqpad6016.usb import find_serials
-        serials, errors = find_serials()
+        try:
+            serials, errors = find_serials()
+        except ImportError:
+            return [], ["DAQPad-6016: the libusb1 Python package isn't installed (only needed for a 6016)."]
         return [Found(cls.prefix + s, "DAQPad-6016", s, "USB",
                       channels=[f"{cls.prefix}{s}/ai{i}" for i in range(16)]) for s in serials], [
             f"A DAQPad-6016 is connected but can't be opened ({e}). If it is new on this computer, run "

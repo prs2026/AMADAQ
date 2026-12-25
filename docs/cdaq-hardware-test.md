@@ -4,7 +4,22 @@ So far this version has only run against a stand-in for NI's driver. Do the step
 
 Nothing here changes the laptop's settings. The only change on the chassis is that this laptop reserves it. Back up the laptop's recordings and its uncommitted AMADAQ code first, and use a separate folder for this version. Close NI MAX and the old AMADAQ window.
 
-The commands use `cDAQ9189-1D391D8`, with the NI 9205 in slot 5 and the NI 9220 in slot 2. The modules have been moved before: the NI 9205 was in slot 1 in October 2026 and in slot 5 in November. **Use the slots that step 2 shows.**
+The commands use `cDAQ9189-1D391D8`, with the NI 9375 in slot 3, the NI 9220 in slot 4 and the NI 9205 in slot 5, as found on 2026-12-25. If a module moves, use the slots that step 2 shows.
+
+## Results so far, 2026-12-25
+
+| Step | Result |
+|---|---|
+| 1 | All 51 tests passed on the laptop |
+| 2 | The laptop had restarted and only the chassis was listed. The app reserved it in 8.8 s and all three modules appeared, without NI MAX. **Not tried: the chassis losing power too** |
+| 3 | As expected: NI 9205 has 0.2, 1, 5 and 10 V and 250,000 samples/s in total. NI 9220 has 10 V, 100,000/s per channel, and differential only |
+| 5 | 100, 5000 and 70052.5394 |
+| 6, short version | 2 channels at 5,000/s with 8 at 100/s for 40 s, then 16 at 100,000/s for 15 s: no gaps or errors. Run without the window |
+| Extra | Reserving again during a recording disturbed nothing. After unreserving during a recording, both rates carried on 11 s later with the gap noted and the times correct. The error was -88710 |
+
+The two rates started 0.01 s apart in one recording and 1 s apart in another. Their start times in the `.json` files are correct either way.
+
+Still to do: steps 4 and 6 to 12.
 
 ## Without the window
 
@@ -35,7 +50,7 @@ Write the numbers down. Expected: the NI 9205 has 0.2, 1, 5 and 10 V and 250,000
 **4. A known voltage.** Connect a battery to one NI 9205 channel (single-ended) and one NI 9220 channel (differential), then use those channel numbers:
 
 ```
-python -c "from amadaq.devices.cdaq import CDaq; from amadaq.devices import Input; print(CDaq().read([Input('cDAQ9189-1D391D8Mod5/ai0'), Input('cDAQ9189-1D391D8Mod2/ai0')]))"
+python -c "from amadaq.devices.cdaq import CDaq; from amadaq.devices import Input; print(CDaq().read([Input('cDAQ9189-1D391D8Mod5/ai0'), Input('cDAQ9189-1D391D8Mod4/ai0')]))"
 ```
 
 Both match a multimeter.
@@ -43,7 +58,7 @@ Both match a multimeter.
 **5. The actual rate.** 70,001 per second isn't possible exactly:
 
 ```
-python -c "from amadaq.devices.cdaq import CDaq; from amadaq.devices import Input; print([CDaq().check([Input('cDAQ9189-1D391D8Mod2/ai0')], r) for r in (100, 5000, 70001)])"
+python -c "from amadaq.devices.cdaq import CDaq; from amadaq.devices import Input; print([CDaq().check([Input('cDAQ9189-1D391D8Mod4/ai0')], r) for r in (100, 5000, 70001)])"
 ```
 
 Prints 100 and 5000, then a number close to but not exactly 70001. If it prints exactly 70001, timestamps at odd rates are slightly wrong: report it.

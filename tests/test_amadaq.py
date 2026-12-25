@@ -308,6 +308,10 @@ class Backends(Base):
         with mock.patch.dict(sys.modules, {"nidaqmx": None, "nidaqmx.system": None}):
             self.assertIn("isn't installed", CDaq.find()[1][0])
 
+    def test_daqpad_without_libusb(self):
+        with mock.patch.dict(sys.modules, {"usb1": None}):
+            self.assertIn("isn't installed", DaqPad.find()[1][0])
+
     def test_daqpad(self):
         usb = FakeUsb()
         usb.close = lambda: setattr(usb, "closed", True)

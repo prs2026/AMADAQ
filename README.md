@@ -2,7 +2,7 @@
 
 Records analog inputs from an NI cDAQ and an NI DAQPad-6016 in one window.
 
-**Status:** recording from two real DAQPad-6016 units works, tested without the window. The cDAQ part has only been tested with a stand-in, not a real cDAQ. The earlier cDAQ-only window is still in [python/](python/README.md) until it has.
+**Status:** recording from two real DAQPad-6016 units works, tested without the window. Short recordings from the real cDAQ work too, also without the window. Pulling its cable or power hasn't been tested. The earlier cDAQ-only window is still in [python/](python/README.md) until it has.
 
 ## Set up
 
