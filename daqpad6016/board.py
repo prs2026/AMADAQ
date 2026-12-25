@@ -220,7 +220,7 @@ class Board:
     def record(self, settings, write, seconds=None, on_progress=None, stop=None):
         """Record continuously. write(bytes) gets raw 16-bit samples. Returns the sample count.
 
-        Ends after `seconds`, on Ctrl+C, or when the threading.Event `stop` is set.
+        stop: a threading.Event that ends the recording, noticed within 0.2 s even when no samples arrive.
         """
         if settings.scans:
             raise ValueError("record() needs scans=0; use seconds to limit it")
@@ -236,8 +236,8 @@ class Board:
             self._start(0)
             while (limit is None or total < limit) and not (stop and stop.is_set()):
                 try:
-                    block = data.get(timeout=1.0)
-                except queue.Empty:  # nothing arrived this second: slow rate or waiting for a trigger
+                    block = data.get(timeout=0.2 if stop else 1.0)
+                except queue.Empty:  # nothing arrived in time: slow rate or waiting for a trigger
                     block = b""
                 if isinstance(block, Exception):
                     raise block
@@ -256,7 +256,7 @@ class Board:
             pass
         finally:
             try:
-                self.stop()  # fails if the box was unplugged
-            finally:
+                self.stop()
+            finally:  # also when the unit was unplugged
                 stop_reads()
         return total // 2
