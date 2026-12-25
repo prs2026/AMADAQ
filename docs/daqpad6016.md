@@ -28,6 +28,8 @@ Run these from the AMADAQ folder:
 | `start_pfi`, `start_falling` | Wait for a digital edge on this PFI input before recording (not yet tried on hardware) |
 | `clock_pfi` | Take each scan from an external clock on this PFI input (not yet tried on hardware) |
 
+`ground` mode is a true zero check only on channel 0. Channel 1 in that mode read full scale. Run `set_winusb.py` once for each unit.
+
 The 6016 has no single-ended-to-ground (RSE) mode. For a floating source such as a battery in `diff` mode, connect + to AI 0, and − to both AI 8 and AI GND.
 
 ## Tests

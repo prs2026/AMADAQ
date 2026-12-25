@@ -2,7 +2,9 @@
 
 A place for the PC side of the custom card that will digitize the SCXI chassis. The card doesn't exist yet, so nothing here talks to hardware.
 
-The card's design is in the nidaqstuff repo: `docs/digitizer-plan.md`, `docs/scxi-interface.md` and `docs/rp2040-pin-plan.md`. Those win if they disagree with this page.
+The card's design is in the nidaqstuff repo: `docs/digitizer-plan.md`, `docs/scxi-interface.md` and `docs/rp2040-pin-plan.md`. Those win if they disagree with this page. This page was written from the working copy of 2026-12-25, which had uncommitted changes.
+
+The Pico bench firmware is a test tool. Don't build against its text output.
 
 ## What is ready
 
@@ -23,11 +25,12 @@ The card's design is in the nidaqstuff repo: `docs/digitizer-plan.md`, `docs/scx
 
 ## Decide before writing the reader
 
-1. **Log block layout:** field sizes, byte order, block length, and which checksum.
-2. **Live data over USB:** the same blocks as the log, or something else? Using the same blocks means one reader for both.
-3. **Command replies:** how a reply is told apart from live data, and what an error looks like.
-4. **`config.json`:** the key names for modules, channel ranges, gains and sensor types.
-5. **Cold-junction records:** how they are marked in the stream.
+1. **USB link:** a serial port or a custom USB device.
+2. **Log block layout:** field sizes, byte order, block length, and which checksum.
+3. **Live data over USB:** the same blocks as the log, or something else? Using the same blocks means one reader for both.
+4. **Command replies:** how a reply is told apart from live data, and what an error looks like.
+5. **`config.json`:** the key names for modules, channel ranges, gains and sensor types.
+6. **Cold-junction records:** how they are marked in the stream.
 
 ## Steps when the card arrives
 

@@ -39,7 +39,7 @@ VirtualBox's recorder dropped part of the setup commands, so we made a second re
 ### What we still don't know
 
 - Whether the calibration memory layout is the same on the other two units. One value (DAC 13) was matched by its number alone.
-- What the connect-time messages (0xC0, 0xC1, bulk 0x04) are for. The unit works without them once it has been powered up and used by NI's software; we have not tried it straight after a power cycle.
+- Why the second unit (serial 01292A0E) reads about 3.1 mV off zero on ±10 V, against 0.95 mV for the first. It could be age or a different calibration layout. Its accuracy has not been checked against a meter.
 
 ## Design
 
@@ -59,6 +59,8 @@ VirtualBox's recorder dropped part of the setup commands, so we made a second re
 ## Steps
 
 **Status, 2026-12-25:** steps 1 to 4 are done and step 5 works. On a real unit (serial 00E099DB) on 64-bit Windows 11, our readings were within 0.1 mV of NI's. Streaming to disk was complete at every rate tried, from 10 to 200,000 samples/s. The 10-minute test at 200 kS/s kept all 120,000,000 samples, with two alternating channels never swapping places. Start triggers and the external clock are written but not tried on hardware. Pre-trigger setup matches NI's but has no way to record yet.
+
+**Second unit, same day (serial 01292A0E):** it works, and it started without NI's software having touched it since it was plugged in. So the connect-time messages (0xC0, 0xC1, bulk 0x04) are not needed. Runs of 12 s with 8 slots at 25 kS/s each, and with 16 NRSE slots at 12.5 kS/s each, kept every sample. One slot in each run was internal ground.
 
 | # | Step | Done when |
 |---|---|---|
