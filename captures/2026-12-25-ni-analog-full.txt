@@ -1,0 +1,21 @@
+12:50:32.554 +8.158s reset: 0
+12:50:43.236 +2.062s ai0 diff 10 V 100@1k:  ch0: 3.12150 V, noise 0.234 mV 
+12:50:47.611 +0.367s ai0 diff 5 V 100@1k:  ch0: 3.12066 V, noise 0.130 mV 
+12:50:50.263 +0.396s ai0 diff 0.5 V 100@1k:  ch0: 0.49998 V, noise 0.000 mV 
+12:50:52.930 +0.411s ai0 diff 0.05 V 100@1k:  ch0: 0.05000 V, noise 0.000 mV 
+12:50:55.595 +0.500s ai0 nrse 10V 100@1k:  ch0: 1.11785 V, noise 34.422 mV 
+12:50:58.380 +0.426s ai1 diff 10V 100@1k:  ch0: 3.80481 V, noise 8.069 mV 
+12:51:01.073 +0.338s ai0 diff 10V 100@2k:  ch0: 3.12150 V, noise 0.268 mV 
+12:51:03.514 +0.539s ai0 diff 10V 200@1k:  ch0: 3.12144 V, noise 0.252 mV 
+12:51:06.096 +0.396s ai0:2 diff 10V 50@1k:  ch0: 3.12156 V, noise 0.237 mV ch1: 3.13991 V, noise 49.527 mV ch2: 3.14374 V, noise 74.746 mV 
+12:51:08.536 +0.344s internal ground:  ch0: 0.00089 V, noise 0.288 mV 
+12:51:10.909 +1.899s stream 200k 1s: 200000 S/s set, 200000 samples in 1.02 s, no overrun
+12:51:14.851 +0.539s ai0 diff 10V 100@500:  ch0: 3.12147 V, noise 0.233 mV 
+12:51:17.228 +0.239s ai0 diff 10V 100@100k:  ch0: 3.12149 V, noise 0.253 mV 
+12:51:19.293 +0.331s ai0:7 diff 10V 50@1k:  ch0: 3.12154 V, noise 0.233 mV ch1: 3.14283 V, noise 40.645 mV ch2: 3.15763 V, noise 66.649 mV ch3: 3.14922 V, noise 49.508 mV ch4: 3.14483 V, noise 39.321 mV ch5: 3.10324 V, noise 156.732 mV ch6: 3.06677 V, noise 281.924 mV ch7: 3.03160 V, noise 346.028 mV 
+12:51:21.452 +0.298s mixed ai0 diff10 ai1 diff5 ai2 nrse0.5: 3.12141 3.16404 0.49998
+12:51:23.578 +0.627s arm start PFI0 rising: armed and stopped
+12:51:26.044 +0.606s arm start PFI0 falling: armed and stopped
+12:51:28.382 +0.556s arm reference PFI1 rising, 20 before: armed and stopped
+12:51:30.593 +0.619s arm external clock PFI7: armed and stopped
+12:51:32.868 +1.655s read port0: 0

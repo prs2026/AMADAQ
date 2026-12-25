@@ -1,0 +1,13 @@
+12:41:09.371 +4.823s reset: 0
+12:41:16.672 +1.399s ai0 diff 10 V 100@1k:  ch0: 3.12152 V, noise 0.228 mV 
+12:41:20.123 +0.308s ai0 diff 5 V 100@1k:  ch0: 3.12067 V, noise 0.135 mV 
+12:41:22.497 +0.332s ai0 diff 0.5 V 100@1k:  ch0: 0.49998 V, noise 0.000 mV 
+12:41:24.882 +0.318s ai0 diff 0.05 V 100@1k:  ch0: 0.05000 V, noise 0.000 mV 
+12:41:27.274 +0.411s ai0 nrse 10V 100@1k:  ch0: 0.77078 V, noise 30.655 mV 
+12:41:29.941 +0.337s ai1 diff 10V 100@1k:  ch0: 3.59595 V, noise 9.945 mV 
+12:41:32.532 +0.279s ai0 diff 10V 100@2k:  ch0: 3.12152 V, noise 0.280 mV 
+12:41:35.066 +0.528s ai0 diff 10V 200@1k:  ch0: 3.12153 V, noise 0.256 mV 
+12:41:37.849 +0.296s ai0:2 diff 10V 50@1k:  ch0: 3.12148 V, noise 0.246 mV ch1: 3.13799 V, noise 39.328 mV ch2: 3.13960 V, noise 60.498 mV 
+12:41:40.399 +0.354s internal ground:  ch0: 0.00090 V, noise 0.259 mV 
+12:41:43.021 +2.024s stream 200k 1s: 200000 S/s set, 200000 samples in 1.01 s, no overrun
+guest exit 0

@@ -1,0 +1,8 @@
+{
+  "channels": [
+    {"number": 0, "range": 5.0, "mode": "diff"},
+    {"number": 1, "range": 10.0, "mode": "diff"}
+  ],
+  "rate": 1000,
+  "start_pfi": null
+}
