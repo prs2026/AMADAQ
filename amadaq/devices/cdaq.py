@@ -1,6 +1,7 @@
 """NI cDAQ through NI-DAQmx. The only file that uses NI's software, and only when a cDAQ is needed."""
 import logging
 import re
+import threading
 import time
 
 import numpy as np
@@ -9,6 +10,11 @@ from .base import Device, DeviceError, Found
 
 log = logging.getLogger("amadaq")
 READ_TIMEOUT = 5.0  # seconds without data before the recording is restarted
+# NI error codes, named in nidaqmx/error_codes.py
+# NETWORK_DEVICE_NOT_RESERVED_BY_HOST, NETWORK_STATUS_CONNECTION_LOST, RETRIEVING_NETWORK_DEVICE_PROPERTIES
+LOST = (-201388, -201390, -201401)
+HELD = -201420  # NETWORK_DEVICE_RESERVED_BY_ANOTHER_HOST
+BUSY = (-50103, -200022)  # PAL_RESOURCE_RESERVED, RESOURCE_ALREADY_RESERVED
 
 
 def _get(thing, name, default=""):
@@ -20,6 +26,9 @@ def _get(thing, name, default=""):
 
 class CDaq(Device):
     label, name = "NI cDAQ", "NI cDAQ"
+    _lock = threading.RLock()  # recordings at different rates share one chassis
+    _reserved = {}  # chassis name: when it was last reserved
+    _failed = None  # when the last failed attempt still worked
 
     # finding and reserving -----------------------------------------------------
     @classmethod
@@ -52,18 +61,21 @@ class CDaq(Device):
         return [m.name for m in _get(chassis, "chassis_module_devices", [])]
 
     @classmethod
-    def _reserve(cls, chassis, wait=15):
+    def _reserve(cls, chassis, needed=(), wait=15):
         """An Ethernet chassis isn't reserved after a restart, so its modules don't show until this runs.
 
         It never takes a chassis away from another computer.
         """
-        log.info("Reserving %s", chassis.name)
-        chassis.reserve_network_device(override_reservation=False)
-        end = time.monotonic() + wait
-        while not cls._modules(chassis):
-            if time.monotonic() > end:
-                raise DeviceError(f"{chassis.name} was reserved but shows no modules.")
-            time.sleep(0.5)
+        with cls._lock:
+            log.info("Reserving %s", chassis.name)
+            chassis.reserve_network_device(override_reservation=False)
+            end = time.monotonic() + wait
+            while not (here := cls._modules(chassis)) or set(needed) - set(here):
+                if time.monotonic() > end:
+                    missing = ", ".join(sorted(set(needed) - set(here)))
+                    raise DeviceError(f"{chassis.name} was reserved but doesn't show {missing or 'any modules'}.")
+                time.sleep(0.5)
+            cls._reserved[chassis.name] = time.perf_counter()
 
     @classmethod
     def reserve(cls, name):
@@ -81,15 +93,50 @@ class CDaq(Device):
         return NiDevice.add_network_device(address, attempt_reservation=reserve).name
 
     @classmethod
-    def _prepare(cls, inputs):
-        """Reserve the chassis if any module we need is missing."""
+    def _prepare(cls, inputs, failed=None):
+        """Reserve the chassis if a module we need is missing, or if it hasn't been reserved since `failed`.
+
+        After a lost connection NI may still list the modules although the reservation is gone.
+        """
         from nidaqmx.system import System
-        devices = {d.name: d for d in System.local().devices}
-        for module in {i.channel.split("/")[0] for i in inputs} - set(devices):
-            chassis = devices.get(re.sub(r"Mod\d+$", "", module))
-            if chassis is None or not _get(chassis, "tcpip_ethernet_ip"):
-                raise DeviceError(f"{module} was not found. Check its power and cable, then refresh Discovery.")
-            cls._reserve(chassis)
+        needed = {}
+        for i in inputs:
+            module = i.channel.split("/")[0]
+            needed.setdefault(re.sub(r"Mod\d+$", "", module), set()).add(module)
+        with cls._lock:
+            devices = {d.name: d for d in System.local().devices}
+            for name, modules in needed.items():
+                missing = modules - set(devices)
+                if not missing and (failed is None or cls._reserved.get(name, failed) > failed):
+                    continue
+                chassis = devices.get(name)
+                if chassis is None or not _get(chassis, "tcpip_ethernet_ip"):
+                    if not missing:  # a USB chassis is never reserved
+                        continue
+                    raise DeviceError(f"{', '.join(sorted(missing))} was not found. "
+                                      "Check its power and cable, then refresh Discovery.")
+                try:
+                    cls._reserve(chassis, modules, 15 if failed is None else 3)
+                except Exception as e:
+                    if missing or getattr(e, "error_code", None) == HELD:
+                        raise
+                    log.warning("Could not reserve %s again, trying without: %s", name, e)
+
+    def _attempt(self, inputs, work):
+        """Run work(). If the chassis turns out not to be reserved before any data came, reserve it and try again."""
+        for last in (False, True):
+            self._prepare(inputs, self._failed)
+            self._alive = began = time.perf_counter()
+            try:
+                return work()
+            except Exception as e:
+                self._failed, code = self._alive, getattr(e, "error_code", None)
+                if code in BUSY:
+                    raise DeviceError("The cDAQ is in use by another program, such as NI MAX, or more than three "
+                                      f"different rates were asked for. ({e})") from e
+                if last or code not in LOST or self._alive != began:
+                    raise
+                log.warning("Reserving again after: %s", e)
 
     # recording -----------------------------------------------------------------
     @staticmethod
@@ -116,16 +163,20 @@ class CDaq(Device):
         return task.timing.samp_clk_rate
 
     def check(self, inputs, rate):
+        return self._attempt(inputs, lambda: self._check(inputs, rate))
+
+    def _check(self, inputs, rate):
         import nidaqmx
-        self._prepare(inputs)
         with nidaqmx.Task() as task:
             self._add_channels(task, inputs)
             return self._clock(task, rate)
 
     def record(self, inputs, rate, write, stop):
+        self._attempt(inputs, lambda: self._record(inputs, rate, write, stop))
+
+    def _record(self, inputs, rate, write, stop):
         import nidaqmx
         from nidaqmx.stream_readers import AnalogMultiChannelReader
-        self._prepare(inputs)
         count = max(1, round(rate / 10))
         with nidaqmx.Task() as task:
             self._add_channels(task, inputs)
@@ -135,11 +186,14 @@ class CDaq(Device):
             task.start()
             while not stop.is_set():
                 reader.read_many_sample(data, count, timeout=READ_TIMEOUT + count / rate)
+                self._alive = time.perf_counter()
                 write(data.T.astype("<f4"))
 
     def read(self, inputs, scans=100):
+        return self._attempt(inputs, lambda: self._read(inputs, scans))
+
+    def _read(self, inputs, scans):
         import nidaqmx
-        self._prepare(inputs)
         with nidaqmx.Task() as task:
             self._add_channels(task, inputs)
             self._clock(task, 1000, scans)
