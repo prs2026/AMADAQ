@@ -6,7 +6,7 @@ import csv
 import json
 import queue
 import threading
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
@@ -18,7 +18,7 @@ matplotlib.use("TkAgg")
 import matplotlib.pyplot as plt
 import numpy as np
 import nidaqmx
-from nidaqmx.constants import AcquisitionType
+from nidaqmx.constants import AcquisitionType, TerminalConfiguration
 from nidaqmx.stream_readers import AnalogMultiChannelReader
 from nidaqmx.system import Device, System
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
@@ -64,7 +64,9 @@ class DaqGui:
         self.log_file = None
         self.log_writer = None
         self.log_path: Path | None = None
+        self.log_start_time: datetime | None = None
         self.record_entries: list[dict] = []
+        self.filter_history: dict[str, np.ndarray] = {}
         self.latest_raw_values: dict[str, float] = {}
         self.calibration_points: list[tuple[float, float]] = []
         self.calibration_channel = ""
@@ -289,7 +291,16 @@ class DaqGui:
 
         configured = ttk.LabelFrame(body, text="Profile channel mappings", padding=8)
         configured.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        columns = ("enabled", "channel", "label", "scale", "offset", "units")
+        columns = (
+            "enabled",
+            "channel",
+            "label",
+            "scale",
+            "offset",
+            "units",
+            "filter",
+            "window",
+        )
         self.profile_tree = ttk.Treeview(
             configured, columns=columns, show="headings", height=10
         )
@@ -300,6 +311,8 @@ class DaqGui:
             "scale": "Scale",
             "offset": "Offset",
             "units": "Units",
+            "filter": "Filter",
+            "window": "Window",
         }
         widths = {
             "enabled": 45,
@@ -308,6 +321,8 @@ class DaqGui:
             "scale": 65,
             "offset": 65,
             "units": 65,
+            "filter": 85,
+            "window": 55,
         }
         for column in columns:
             self.profile_tree.heading(column, text=headings[column])
@@ -322,6 +337,8 @@ class DaqGui:
         self.profile_scale_entry = ttk.Entry(editor, width=8)
         self.profile_offset_entry = ttk.Entry(editor, width=8)
         self.profile_units_entry = ttk.Entry(editor, width=8)
+        self.profile_filter_enabled_var = tk.BooleanVar(value=False)
+        self.profile_filter_window_entry = ttk.Entry(editor, width=8)
         ttk.Checkbutton(
             editor, text="Use", variable=self.profile_enabled_var
         ).grid(row=0, column=0, padx=(0, 8))
@@ -330,9 +347,15 @@ class DaqGui:
             (2, "Scale", self.profile_scale_entry),
             (3, "Offset", self.profile_offset_entry),
             (4, "Units", self.profile_units_entry),
+            (6, "Filter window", self.profile_filter_window_entry),
         ):
             ttk.Label(editor, text=text).grid(row=0, column=column, padx=3)
             entry.grid(row=1, column=column, padx=3)
+        ttk.Checkbutton(
+            editor,
+            text="Moving average",
+            variable=self.profile_filter_enabled_var,
+        ).grid(row=0, column=5, padx=3)
         ttk.Button(
             editor, text="Update Mapping", command=self.update_profile_entry
         ).grid(row=1, column=5, padx=(8, 0))
@@ -500,6 +523,8 @@ class DaqGui:
             "offset": 0.0,
             "units": "V",
             "enabled": True,
+            "filter_enabled": False,
+            "filter_window": 10,
         }
 
     def _refresh_profile_channels(self):
@@ -535,6 +560,8 @@ class DaqGui:
                     entry.get("scale", 1.0),
                     entry.get("offset", 0.0),
                     entry.get("units", ""),
+                    "moving average" if entry.get("filter_enabled", False) else "off",
+                    entry.get("filter_window", 10),
                 ),
             )
 
@@ -578,6 +605,9 @@ class DaqGui:
         self.profile_offset_entry.insert(0, str(entry.get("offset", 0.0)))
         self.profile_units_entry.delete(0, tk.END)
         self.profile_units_entry.insert(0, entry.get("units", ""))
+        self.profile_filter_enabled_var.set(bool(entry.get("filter_enabled", False)))
+        self.profile_filter_window_entry.delete(0, tk.END)
+        self.profile_filter_window_entry.insert(0, str(entry.get("filter_window", 10)))
 
     def update_profile_entry(self):
         selected = self.profile_tree.selection()
@@ -590,8 +620,14 @@ class DaqGui:
         try:
             scale = float(self.profile_scale_entry.get())
             offset = float(self.profile_offset_entry.get())
+            filter_window = int(self.profile_filter_window_entry.get())
+            if filter_window < 1:
+                raise ValueError
         except ValueError:
-            messagebox.showwarning("Invalid scaling", "Scale and offset must be numbers.")
+            messagebox.showwarning(
+                "Invalid mapping",
+                "Scale and offset must be numbers; filter window must be a positive integer.",
+            )
             return
 
         label = self.profile_label_entry.get().strip() or channel
@@ -603,6 +639,8 @@ class DaqGui:
                 "offset": offset,
                 "units": units,
                 "enabled": self.profile_enabled_var.get(),
+                "filter_enabled": self.profile_filter_enabled_var.get(),
+                "filter_window": filter_window,
             }
         )
         self._refresh_profile_tree()
@@ -674,6 +712,7 @@ class DaqGui:
                         channel,
                         min_val=self.input_range[0],
                         max_val=self.input_range[1],
+                        terminal_config=TerminalConfiguration.RSE,
                     )
                     raw_value = float(task.read())
             except Exception as exc:
@@ -703,6 +742,7 @@ class DaqGui:
                         channel,
                         min_val=self.input_range[0],
                         max_val=self.input_range[1],
+                        terminal_config=TerminalConfiguration.RSE,
                     )
                     raw_value = float(task.read())
             except Exception as exc:
@@ -993,8 +1033,13 @@ class DaqGui:
             try:
                 scale = float(raw_entry.get("scale", 1.0))
                 offset = float(raw_entry.get("offset", 0.0))
+                filter_window = int(raw_entry.get("filter_window", 10))
+                if filter_window < 1:
+                    raise ValueError
             except (TypeError, ValueError) as exc:
-                raise ValueError(f"Invalid scale or offset for {channel}.") from exc
+                raise ValueError(
+                    f"Invalid scale, offset, or filter window for {channel}."
+                ) from exc
             entries.append(
                 {
                     "channel": channel,
@@ -1003,6 +1048,8 @@ class DaqGui:
                     "offset": offset,
                     "units": str(raw_entry.get("units", "")).strip(),
                     "enabled": bool(raw_entry.get("enabled", True)),
+                    "filter_enabled": bool(raw_entry.get("filter_enabled", False)),
+                    "filter_window": filter_window,
                 }
             )
         if not any(entry["enabled"] for entry in entries):
@@ -1134,6 +1181,7 @@ class DaqGui:
 
         self.channels = [entry["channel"] for entry in active_entries]
         self.record_entries = [dict(entry) for entry in active_entries]
+        self.filter_history = {}
         self._reset_plot()
         self._open_log()
         self.stop_event.clear()
@@ -1149,12 +1197,14 @@ class DaqGui:
             channels = [entry["channel"] for entry in self.record_entries]
             sample_rate = self.sample_rate
             input_range = self.input_range
+            read_timeout = max(2.0, READ_CHUNK_SIZE / sample_rate + 1.0)
             with nidaqmx.Task() as task:
                 for channel in channels:
                     task.ai_channels.add_ai_voltage_chan(
                         channel,
                         min_val=input_range[0],
                         max_val=input_range[1],
+                        terminal_config=TerminalConfiguration.RSE,
                     )
                 task.timing.cfg_samp_clk_timing(
                     rate=sample_rate,
@@ -1168,14 +1218,33 @@ class DaqGui:
                 )
                 sample_index = 0
                 task.start()
+                self.log_start_time = datetime.now().astimezone()
                 self.data_queue.put(("status", "Running"))
+                consecutive_read_errors = 0
 
                 while not self.stop_event.is_set():
-                    reader.read_many_sample(
-                        samples,
-                        number_of_samples_per_channel=READ_CHUNK_SIZE,
-                        timeout=1.0,
-                    )
+                    try:
+                        reader.read_many_sample(
+                            samples,
+                            number_of_samples_per_channel=READ_CHUNK_SIZE,
+                            timeout=read_timeout,
+                        )
+                    except Exception as exc:
+                        consecutive_read_errors += 1
+                        self.data_queue.put(
+                            (
+                                "status",
+                                "DAQ read interrupted; retrying "
+                                f"({consecutive_read_errors}): {exc}",
+                            )
+                        )
+                        if self.stop_event.wait(min(5.0, 0.5 * consecutive_read_errors)):
+                            break
+                        continue
+
+                    if consecutive_read_errors:
+                        self.data_queue.put(("status", "DAQ read recovered; logging resumed"))
+                        consecutive_read_errors = 0
                     chunk = samples.copy()
                     timestamps = (
                         sample_index + np.arange(READ_CHUNK_SIZE)
@@ -1219,6 +1288,7 @@ class DaqGui:
     def _consume_data(self, timestamps, samples):
         for index, channel in enumerate(self.channels):
             self.latest_raw_values[channel] = float(samples[index, -1])
+        filtered_samples = self._filter_samples(samples)
         scales = np.array(
             [entry.get("scale", 1.0) for entry in self.record_entries],
             dtype=float,
@@ -1227,7 +1297,7 @@ class DaqGui:
             [entry.get("offset", 0.0) for entry in self.record_entries],
             dtype=float,
         )[:, None]
-        adjusted_samples = samples * scales + offsets
+        adjusted_samples = filtered_samples * scales + offsets
         self.time_data = np.concatenate((self.time_data, timestamps))
         for index in range(len(self.channels)):
             self.value_data[index] = np.concatenate(
@@ -1256,6 +1326,31 @@ class DaqGui:
             self.axes.autoscale_view(scalex=False, scaley=True)
             self.canvas.draw_idle()
         self._write_log(timestamps, samples, adjusted_samples)
+
+    def _filter_samples(self, samples):
+        """Apply each profile channel's optional causal moving-average filter."""
+        filtered = samples.copy()
+        for index, entry in enumerate(self.record_entries):
+            if not entry.get("filter_enabled", False):
+                self.filter_history.pop(entry["channel"], None)
+                continue
+
+            window = max(1, int(entry.get("filter_window", 10)))
+            values = samples[index]
+            if window == 1:
+                filtered[index] = values
+                self.filter_history.pop(entry["channel"], None)
+                continue
+
+            history = self.filter_history.get(entry["channel"])
+            if history is None or len(history) != window - 1:
+                history = np.full(window - 1, values[0], dtype=float)
+            combined = np.concatenate((history, values))
+            filtered[index] = np.convolve(
+                combined, np.full(window, 1.0 / window), mode="valid"
+            )
+            self.filter_history[entry["channel"]] = combined[-(window - 1) :].copy()
+        return filtered
 
     def _reset_plot(self):
         self.time_data = np.array([], dtype=float)
@@ -1299,14 +1394,22 @@ class DaqGui:
             f"{entry.get('label', entry['channel'])}_adjusted"
             for entry in self.record_entries
         ]
-        self.log_writer.writerow(["time_seconds", *raw_columns, *adjusted_columns])
+        self.log_writer.writerow(
+            ["timestamp", "time_seconds", *raw_columns, *adjusted_columns]
+        )
 
     def _write_log(self, timestamps, raw_samples, adjusted_samples):
         if self.log_writer is None:
             return
         for index, timestamp in enumerate(timestamps):
+            global_timestamp = (
+                self.log_start_time + timedelta(seconds=float(timestamp))
+                if self.log_start_time is not None
+                else datetime.now().astimezone()
+            )
             self.log_writer.writerow(
                 [
+                    global_timestamp.isoformat(timespec="milliseconds"),
                     timestamp,
                     *raw_samples[:, index],
                     *adjusted_samples[:, index],
