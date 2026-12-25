@@ -18,6 +18,8 @@ Records analog inputs from an NI cDAQ and an NI DAQPad-6016 in one window.
 | `python -m amadaq --simulated` | Also show a pretend device, to try it without hardware |
 
 - **cDAQ after a restart:** the app reserves the chassis itself when it starts. An Ethernet chassis this computer has never used must be added once on the Discovery tab.
+- **Record or Watch only:** Watch only shows the live plot and saves nothing.
+- **Saved calibrations:** if a profile you load has different values, the app asks which to use.
 - **Different rates:** set a rate per channel on the Profiles tab. Each cDAQ module, and each 6016, runs at one rate. Every rate gets its own files. Recordings at different rates start within moments of each other, not at the same instant.
 - **Input mode `auto`:** single-ended (RSE) on modules that have it, such as the NI 9205. Differential on the NI 9220 and the 6016.
 - **Old files:** profiles, settings and calibrations from the earlier window still load.

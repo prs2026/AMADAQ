@@ -93,6 +93,30 @@ class Window(unittest.TestCase):
         self.assertTrue(all(json.loads(p.read_text())["finished"] for p in self.dir.glob("measurement_*.json")))
         self.assertEqual(self.dialogs, [])
 
+    def test_watch_only_writes_nothing(self):
+        a = self.app
+        self.choose(0)
+        a.start_acquisition(False)
+        self.spin(1)
+        self.assertIn("NOT RECORDING", a.status_var.get())
+        self.assertGreater(len(a.lines[0].get_xdata()), 100)
+        a.stop_acquisition()
+        self.wait(lambda: not a.running)
+        self.assertEqual((a.status_var.get(), list(self.dir.iterdir()), self.dialogs), ("Stopped", [], []))
+        a.close()
+
+    def test_calibration_is_only_used_if_accepted(self):
+        a, path, channel = self.app, self.dir / "old.json", OLD_PROFILE["channels"][0]["channel"]
+        path.write_text(json.dumps(OLD_PROFILE))
+        a.calibrations = {channel: {"scale": 3.0, "offset": 4.0}}
+        for answer, scale in ((False, 200.0), (True, 3.0)):
+            with mock.patch.object(app.filedialog, "askopenfilename", return_value=str(path)), \
+                    mock.patch.object(app.messagebox, "askyesno", return_value=answer) as ask:
+                a.load_profile()
+            self.assertIn("calibration 3 and 4", ask.call_args[0][1])
+            self.assertEqual(a.profile_entries[channel]["scale"], scale)
+        a.close()
+
     def test_old_profile_and_mapping_edit(self):
         a, path = self.app, self.dir / "old.json"
         path.write_text(json.dumps(OLD_PROFILE))

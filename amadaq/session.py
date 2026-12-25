@@ -75,6 +75,7 @@ class Job:
     def __init__(self, device, entries, rate, volts=10.0):
         self.device, self.entries, self.rate = device, [dict(e) for e in entries], rate
         self.inputs = [Input(e["channel"], e.get("range") or volts, e.get("mode", "auto")) for e in entries]
+        self.save, self.started = True, None  # save False: only watch, write nothing
         self.status, self.error, self.recording, self.live, self.base = "Starting", None, None, None, None
 
     def run(self, base, stop):
@@ -89,10 +90,10 @@ class Job:
                 except files.RecordingError:
                     raise
                 except Exception as e:
-                    if self.recording is None:  # it never worked, so retrying would only hide the reason
+                    if self.started is None:  # it never worked, so retrying would only hide the reason
                         raise
                     log.error("%s: interrupted: %s", self.device.name, e)
-                    if not self.fresh:
+                    if self.recording and not self.fresh:
                         self.recording.gap(str(e))
                     self.status = f"Interrupted, trying again: {str(e).splitlines()[0]}"
                     stop.wait(RETRY_SECONDS)
@@ -110,21 +111,27 @@ class Job:
     def _write(self, base, counts, block):
         if self.fresh:  # first block after a start or an interruption
             started = files.now() - timedelta(seconds=len(block) / self.rate)
-            if self.recording is None:
-                self.recording = files.Recording(base, self.device.name, self.rate, self.device.sample_type,
-                                                 self.entries, counts)
-                self.base, self.started = Path(base), started
-            self.recording.begin_segment(started)
+            if self.started is None:
+                if self.save:
+                    self.recording = files.Recording(base, self.device.name, self.rate, self.device.sample_type,
+                                                     self.entries, counts)
+                    self.base = Path(base)
+                self.started = started
+            if self.recording:
+                self.recording.begin_segment(started)
             self.live.restart((started - self.started).total_seconds())
             self.fresh, self.status = False, "Running"
-            log.info("%s: recording %s", self.device.name, base)
-        self.recording.append(block)
+            log.info("%s: %s", self.device.name, f"recording {base}" if self.save else "watching only")
+        if self.recording:
+            self.recording.append(block)
         self.live.add(block)
 
 
 class Session:
-    def __init__(self, jobs, folder):
-        self.jobs, self.stop_event = jobs, threading.Event()
+    def __init__(self, jobs, folder, save=True):
+        self.jobs, self.stop_event, self.save = jobs, threading.Event(), save
+        for job in jobs:
+            job.save = save
         name = "measurement_" + files.now().strftime("%Y%m%d_%H%M%S")
         self.threads = [threading.Thread(
             target=job.run, args=(Path(folder) / (name + (f"_{i}" if len(jobs) > 1 else "")), self.stop_event),

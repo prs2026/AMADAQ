@@ -114,9 +114,13 @@ class App:
         controls.pack(fill=tk.X, pady=(0, 8))
 
         self.start_button = ttk.Button(
-            controls, text="Start", command=self.start_acquisition
+            controls, text="Record", command=self.start_acquisition
         )
         self.start_button.pack(side=tk.LEFT, padx=(0, 5))
+        self.watch_button = ttk.Button(
+            controls, text="Watch only", command=lambda: self.start_acquisition(False)
+        )
+        self.watch_button.pack(side=tk.LEFT, padx=(0, 5))
 
         self.stop_button = ttk.Button(
             controls, text="Stop", command=self.stop_acquisition, state=tk.DISABLED
@@ -673,9 +677,24 @@ class App:
         except (KeyError, TypeError, ValueError):
             pass
 
-    def _apply_saved_calibrations_to_profile(self):
+    def _offer_saved_calibrations(self):
+        """Ask before a saved calibration replaces what the profile says."""
+        changed = []
         for entry in self.profile_entries.values():
-            self._apply_calibration(entry)
+            new = self._calibrated_entry(entry["channel"])
+            if entry["channel"] in self.calibrations and (
+                    (new["scale"], new["offset"]) != (entry["scale"], entry["offset"])):
+                changed.append((entry, new))
+        lines = [
+            f"{e['label']} ({e['channel']}): profile {e['scale']:g} and {e['offset']:g}, "
+            f"calibration {new['scale']:g} and {new['offset']:g}" for e, new in changed
+        ]
+        if changed and messagebox.askyesno(
+                "Use the saved calibration?",
+                "Scale and offset differ between this profile and your saved calibration:\n\n"
+                + "\n".join(lines) + "\n\nYes uses the calibration. No keeps the profile's values."):
+            for entry, _new in changed:
+                self._apply_calibration(entry)
 
     def _calibration_channel_changed(self, _event=None):
         channel = self.calibration_channel_var.get()
@@ -985,7 +1004,7 @@ class App:
         self.profile_name_entry.delete(0, tk.END)
         self.profile_name_entry.insert(0, name)
         self.profile_entries = {entry["channel"]: entry for entry in entries}
-        self._apply_saved_calibrations_to_profile()
+        self._offer_saved_calibrations()
         self._refresh_profile_tree()
         if self._apply_profile_to_monitor():
             self.profile_status_var.set(f"Loaded and applied profile: {path}")
@@ -1106,12 +1125,12 @@ class App:
             f"Default range: \u00b1{self._volts():g} V"
         )
 
-    def start_acquisition(self):
+    def start_acquisition(self, save=True):
         if self.running:
             return
         if self.busy:
             self.status_var.set("Waiting for the device search or reading to finish...")
-            self.root.after(200, self.start_acquisition)
+            self.root.after(200, self.start_acquisition, save)
             return
         active_entries = self._active_profile_entries()
         if not active_entries:
@@ -1127,9 +1146,10 @@ class App:
 
         self.channels = [entry["channel"] for job in jobs for entry in job.entries]
         self._reset_plot()
-        self.session = Session(jobs, self.folder)
+        self.session = Session(jobs, self.folder, save)
         self.session.start()
         self.start_button.configure(state=tk.DISABLED)
+        self.watch_button.configure(state=tk.DISABLED)
         self.stop_button.configure(state=tk.NORMAL)
         self.status_var.set("Starting...")
 
@@ -1174,7 +1194,7 @@ class App:
         if self.session.stop_event.is_set():
             self.status_var.set("Stopping...")
         else:
-            self.status_var.set("   |   ".join(dict.fromkeys(
+            self.status_var.set(("" if self.session.save else "NOT RECORDING   |   ") + "   |   ".join(dict.fromkeys(
                 f"{job.device.name}: {job.error or job.status}" for job in self.session.jobs)))
 
     def _reset_plot(self):
@@ -1209,6 +1229,7 @@ class App:
     def _acquisition_finished(self):
         jobs, self.session = self.session.jobs, None
         self.start_button.configure(state=tk.NORMAL)
+        self.watch_button.configure(state=tk.NORMAL)
         self.stop_button.configure(state=tk.DISABLED)
         saved = [job for job in jobs if job.base]
         gaps = sum(len(job.recording.info["gaps"]) for job in saved)
