@@ -161,7 +161,7 @@ class Files(Base):
         name, (e,) = files.parse_profile(OLD_PROFILE)
         self.assertEqual((name, e["scale"], e["filter_window"], e["rate"], e["range"], e["mode"]),
                          ("default", 200.0, 25, None, None, "auto"))
-        self.assertEqual(files.parse_profile(json.loads(json.dumps(files.profile(name, [e])))), (name, [e]))
+        self.assertEqual(files.parse_profile(json.loads(json.dumps(files.profile(name, [e], 1000, 10)))), (name, [e]))
         for bad in ({"channels": []}, {"channels": [{"channel": "a", "rate": -1}]},
                     {"channels": [{"channel": "a", "mode": "x"}]}, {"channels": [{"channel": "a"}] * 2}):
             with self.assertRaises(ValueError):

@@ -53,7 +53,9 @@ class Window(unittest.TestCase):
         self.app.channel_list.selection_clear(0, tk.END)
         for i in indexes:
             self.app.channel_list.selection_set(i)
-        self.app.apply_configuration()
+        self.app.profile_entries.clear()
+        self.app.add_profile_channels()
+        self.app.apply_profile()
 
     def test_record_calibrate_and_close(self):
         a = self.app
@@ -157,6 +159,58 @@ class Window(unittest.TestCase):
         a.profile_entries["Sim/ai0"]["enabled"] = False
         a.start_acquisition(False)
         self.assertEqual((a.running, self.dialogs[-1][0]), (False, "Could not start"))
+        a.close()
+
+    def test_add_channels_and_keep_defaults(self):
+        a, path = self.app, self.dir / "p.json"
+        self.assertEqual([a.notebook.tab(t, "text") for t in a.notebook.tabs()],
+                         ["Monitor", "Discovery", "Configure", "Calibrate"])
+        self.choose(0)
+        a.profile_entries["Sim/ai0"]["label"] = "kept"
+        a.channel_list.selection_set(3)
+        a.add_profile_channels()  # adds ai3 and leaves ai0 as it was
+        self.assertEqual([(c, e["label"]) for c, e in a.profile_entries.items()],
+                         [("Sim/ai0", "kept"), ("Sim/ai3", "Sim/ai3")])
+        self.assertEqual(a.profile_tree.selection(), ("Sim/ai3",))
+
+        def buttons(widget):
+            for child in widget.winfo_children():
+                if child.winfo_class() == "TButton":
+                    yield str(child.cget("text")), child
+                yield from buttons(child)
+
+        on_tab = dict(buttons(a.profile_tab))
+        on_tab["Remove from Profile"].invoke()
+        self.assertEqual(list(a.profile_entries), ["Sim/ai0"])
+        on_tab["Add to Profile \u2192"].invoke()
+        self.assertEqual(list(a.profile_entries), ["Sim/ai0", "Sim/ai3"])
+
+        def defaults(rate, volts):
+            for entry, value in ((a.rate_entry, rate), (a.range_entry, volts)):
+                entry.delete(0, tk.END)
+                entry.insert(0, value)
+
+        defaults("250", "5")
+        with mock.patch.object(app.filedialog, "asksaveasfilename", return_value=str(path)):
+            a.save_profile()
+        old = self.dir / "monitor_config.json"
+        old.write_text(json.dumps({"format": "AMADAQ monitor configuration", "version": 1, "channels": ["Sim/ai7"],
+                                   "sample_rate": 40, "input_range": {"minimum": -0.5, "maximum": 0.2}}))
+        for source, expected in ((old, (["Sim/ai7"], 40, 0.5)), (path, (["Sim/ai0", "Sim/ai3"], 250, 5))):
+            with mock.patch.object(app.filedialog, "askopenfilename", return_value=str(source)):
+                a.load_profile()
+            self.assertEqual((a.channels, a.sample_rate, a.default_range), expected)
+            self.assertEqual((float(a.rate_entry.get()), float(a.range_entry.get())), expected[1:])
+        self.assertEqual(self.dialogs, [])
+
+        defaults("100", "2")  # Record uses what is typed, also without Apply
+        a.start_acquisition(False)
+        self.assertEqual((a.session.jobs[0].rate, a.session.jobs[0].inputs[0].range), (100, 2))
+        a.stop_acquisition()
+        self.wait(lambda: not a.running)
+        defaults("fast", "2")
+        a.start_acquisition(False)
+        self.assertEqual((a.running, self.dialogs[-1][0]), (False, "Invalid settings"))
         a.close()
 
     def test_old_profile_and_mapping_edit(self):

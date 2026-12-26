@@ -250,7 +250,8 @@ def parse_profile(raw):
         raise ValueError("The JSON root must be an object.")
     if not isinstance(raw.get("channels"), list) or not raw["channels"]:
         raise ValueError("'channels' must be a non-empty list.")
-    entries = [check_entry(e) for e in raw["channels"]]
+    # the earlier Configure tab saved plain channel names
+    entries = [check_entry({"channel": e, "units": "V"} if isinstance(e, str) else e) for e in raw["channels"]]
     names = [e["channel"] for e in entries]
     for n in names:
         if names.count(n) > 1:
@@ -260,5 +261,24 @@ def parse_profile(raw):
     return str(raw.get("name", "")).strip() or "measurement_profile", entries
 
 
-def profile(name, entries):
-    return {"format": "AMADAQ measurement profile", "version": 2, "name": name, "channels": list(entries)}
+def check_defaults(rate, volts):
+    try:
+        rate, volts = float(rate), float(volts)
+        if 0 < rate < float("inf") and 0 < volts < float("inf"):
+            return rate, volts
+    except (TypeError, ValueError):
+        pass
+    raise ValueError("The default rate and range must be numbers above zero.")
+
+
+def parse_defaults(raw, rate, volts):
+    """The rate and range saved in a profile or an earlier monitor configuration, or else the ones given."""
+    old = raw.get("input_range")
+    if isinstance(old, dict):
+        volts = max(abs(float(old.get(k, 0))) for k in ("minimum", "maximum"))
+    return check_defaults(raw.get("sample_rate", rate), raw.get("default_range", volts))
+
+
+def profile(name, entries, rate, volts):
+    return {"format": "AMADAQ measurement profile", "version": 2, "name": name, "sample_rate": rate,
+            "default_range": volts, "channels": list(entries)}

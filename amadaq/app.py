@@ -28,7 +28,7 @@ RECORDINGS = ROOT / "recordings"
 CALIBRATION_FILE = ROOT / "calibrations.json"
 OLD_CALIBRATION_FILE = ROOT / "python" / "calibrations.json"
 DEFAULT_SAMPLE_RATE = 1000.0
-DEFAULT_INPUT_RANGE = (-10.0, 10.0)
+DEFAULT_RANGE = 10.0
 DISPLAY_SECONDS = 10.0
 
 
@@ -46,7 +46,7 @@ class App:
 
         self.channels: list[str] = []
         self.sample_rate = DEFAULT_SAMPLE_RATE
-        self.input_range = DEFAULT_INPUT_RANGE
+        self.default_range = DEFAULT_RANGE  # plus or minus volts
         self.profile_name = "default"
         self.profile_entries: dict[str, dict] = {}
         self.calibrations = self._load_calibrations()
@@ -94,18 +94,15 @@ class App:
 
         self.monitor_tab = ttk.Frame(self.notebook, padding=8)
         self.discovery_tab = ttk.Frame(self.notebook, padding=8)
-        self.config_tab = ttk.Frame(self.notebook, padding=8)
         self.profile_tab = ttk.Frame(self.notebook, padding=8)
         self.calibration_tab = ttk.Frame(self.notebook, padding=8)
         self.notebook.add(self.monitor_tab, text="Monitor")
         self.notebook.add(self.discovery_tab, text="Discovery")
-        self.notebook.add(self.config_tab, text="Configure")
-        self.notebook.add(self.profile_tab, text="Profiles")
+        self.notebook.add(self.profile_tab, text="Configure")
         self.notebook.add(self.calibration_tab, text="Calibrate")
 
         self._build_monitor_tab()
         self._build_discovery_tab()
-        self._build_config_tab()
         self._build_profile_tab()
         self._build_calibration_tab()
 
@@ -212,105 +209,42 @@ class App:
             wraplength=900,
         ).pack(fill=tk.X, pady=(8, 0))
 
-    def _build_config_tab(self):
-        top = ttk.Frame(self.config_tab)
-        top.pack(fill=tk.X, pady=(0, 8))
-        ttk.Button(top, text="Refresh Channels", command=self.refresh_devices).pack(
-            side=tk.LEFT, padx=(0, 8)
-        )
-        ttk.Label(top, text="Select analog input channels below, then apply.").pack(
-            side=tk.LEFT
-        )
-        ttk.Button(top, text="Save JSON", command=self.save_config).pack(
-            side=tk.RIGHT, padx=(5, 0)
-        )
-        ttk.Button(top, text="Load JSON", command=self.load_config).pack(
-            side=tk.RIGHT
-        )
-
-        body = ttk.Frame(self.config_tab)
-        body.pack(fill=tk.BOTH, expand=True)
-
-        self.channel_list = tk.Listbox(
-            body, selectmode=tk.EXTENDED, exportselection=False, height=16
-        )
-        self.channel_list.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        channel_scroll = ttk.Scrollbar(
-            body, orient=tk.VERTICAL, command=self.channel_list.yview
-        )
-        channel_scroll.pack(side=tk.LEFT, fill=tk.Y)
-        self.channel_list.configure(yscrollcommand=channel_scroll.set)
-
-        settings = ttk.LabelFrame(body, text="Acquisition settings", padding=12)
-        settings.pack(side=tk.LEFT, fill=tk.Y, padx=(12, 0), anchor=tk.N)
-
-        ttk.Label(settings, text="Sample rate (scans per second)").grid(
-            row=0, column=0, sticky=tk.W, pady=(0, 4)
-        )
-        self.rate_entry = ttk.Entry(settings, width=15)
-        self.rate_entry.insert(0, str(DEFAULT_SAMPLE_RATE))
-        self.rate_entry.grid(row=1, column=0, sticky=tk.W, pady=(0, 12))
-
-        ttk.Label(settings, text="Minimum voltage").grid(
-            row=2, column=0, sticky=tk.W, pady=(0, 4)
-        )
-        self.min_entry = ttk.Entry(settings, width=15)
-        self.min_entry.insert(0, str(DEFAULT_INPUT_RANGE[0]))
-        self.min_entry.grid(row=3, column=0, sticky=tk.W, pady=(0, 12))
-
-        ttk.Label(settings, text="Maximum voltage").grid(
-            row=4, column=0, sticky=tk.W, pady=(0, 4)
-        )
-        self.max_entry = ttk.Entry(settings, width=15)
-        self.max_entry.insert(0, str(DEFAULT_INPUT_RANGE[1]))
-        self.max_entry.grid(row=5, column=0, sticky=tk.W, pady=(0, 12))
-
-        ttk.Button(
-            settings, text="Apply to Monitor", command=self.apply_configuration
-        ).grid(row=6, column=0, sticky=tk.W, pady=(8, 0))
-        self.config_status_var = tk.StringVar(value="")
-        ttk.Label(
-            settings, textvariable=self.config_status_var, wraplength=220
-        ).grid(row=7, column=0, sticky=tk.W, pady=(12, 0))
-
     def _build_profile_tab(self):
         top = ttk.Frame(self.profile_tab)
         top.pack(fill=tk.X, pady=(0, 8))
-        ttk.Label(top, text="Profile name:").pack(side=tk.LEFT)
-        self.profile_name_entry = ttk.Entry(top, width=24)
-        self.profile_name_entry.insert(0, self.profile_name)
-        self.profile_name_entry.pack(side=tk.LEFT, padx=(5, 15))
-        ttk.Button(top, text="Save Profile JSON", command=self.save_profile).pack(
-            side=tk.RIGHT, padx=(5, 0)
-        )
-        ttk.Button(top, text="Load Profile JSON", command=self.load_profile).pack(
-            side=tk.RIGHT
-        )
-        ttk.Button(
-            top, text="Apply Profile to Monitor", command=self.apply_profile
-        ).pack(side=tk.RIGHT, padx=(0, 8))
+        self.profile_name_entry = ttk.Entry(top, width=20)
+        self.rate_entry = ttk.Entry(top, width=9)
+        self.range_entry = ttk.Entry(top, width=6)
+        for text, entry, value in (
+            ("Profile name:", self.profile_name_entry, self.profile_name),
+            ("Default rate (scans per second):", self.rate_entry, f"{self.sample_rate:g}"),
+            ("Default range \u00b1V:", self.range_entry, f"{self.default_range:g}"),
+        ):
+            ttk.Label(top, text=text).pack(side=tk.LEFT)
+            entry.insert(0, value)
+            entry.pack(side=tk.LEFT, padx=(5, 15))
+        for text, command in (("Save Profile", self.save_profile), ("Load Profile", self.load_profile),
+                              ("Apply to Monitor", self.apply_profile)):
+            ttk.Button(top, text=text, command=command).pack(side=tk.RIGHT, padx=(5, 0))
 
         body = ttk.Frame(self.profile_tab)
         body.pack(fill=tk.BOTH, expand=True)
 
-        available = ttk.LabelFrame(body, text="Available analog channels", padding=8)
-        available.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        self.profile_channel_list = tk.Listbox(
-            available, selectmode=tk.EXTENDED, exportselection=False
+        available = ttk.LabelFrame(body, text="Available channels", padding=8)
+        available.pack(side=tk.LEFT, fill=tk.Y)
+        ttk.Button(available, text="Refresh", command=self.refresh_devices).pack(fill=tk.X, pady=(0, 8))
+        ttk.Button(available, text="Add to Profile \u2192", command=self.add_profile_channels).pack(
+            side=tk.BOTTOM, fill=tk.X, pady=(8, 0)
         )
-        self.profile_channel_list.pack(fill=tk.BOTH, expand=True)
-        ttk.Button(
-            available, text="Add Selected to Profile", command=self.add_profile_channels
-        ).pack(fill=tk.X, pady=(8, 0))
+        self.channel_list = tk.Listbox(available, selectmode=tk.EXTENDED, exportselection=False, width=28)
+        scroll = ttk.Scrollbar(available, orient=tk.VERTICAL, command=self.channel_list.yview)
+        self.channel_list.configure(yscrollcommand=scroll.set)
+        scroll.pack(side=tk.RIGHT, fill=tk.Y)
+        self.channel_list.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self.channel_list.bind("<Double-Button-1>", lambda _event: self.add_profile_channels())
 
-        middle = ttk.Frame(body, padding=(10, 0))
-        middle.pack(side=tk.LEFT, fill=tk.Y)
-        ttk.Button(middle, text="Remove Selected", command=self.remove_profile_entry).pack(
-            pady=(8, 0)
-        )
-
-        configured = ttk.LabelFrame(body, text="Profile channel mappings", padding=8)
-        configured.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        configured = ttk.LabelFrame(body, text="Channels in this profile", padding=8)
+        configured.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(8, 0))
         columns = (
             "enabled",
             "channel",
@@ -374,7 +308,7 @@ class App:
         self.profile_tree.configure(xscrollcommand=across.set)
         self.profile_tree.bind("<<TreeviewSelect>>", self._profile_entry_selected)
 
-        editor = ttk.LabelFrame(configured, text="Edit selected mapping", padding=8)
+        editor = ttk.LabelFrame(configured, text="Edit selected channel", padding=8)
         editor.pack(fill=tk.X, pady=(8, 0))
         self.profile_enabled_var = tk.BooleanVar(value=True)
         self.profile_label_entry = ttk.Entry(editor, width=15)
@@ -429,6 +363,9 @@ class App:
         ttk.Button(
             editor, text="Update Mapping", command=self.update_profile_entry
         ).grid(row=1, column=5, padx=(8, 0))
+        ttk.Button(
+            editor, text="Remove from Profile", command=self.remove_profile_entry
+        ).grid(row=3, column=5, padx=(8, 0))
 
         self.profile_status_var = tk.StringVar(value="")
         ttk.Label(
@@ -529,25 +466,20 @@ class App:
                 "", tk.END, values=(d.name, d.model, d.serial, d.address, d.chassis, d.slot)
             )
         self._refresh_channel_list(found)
-        self._refresh_profile_channels()
         self._refresh_profile_tree()
         self._refresh_calibration_channels()
         self.discovery_status_var.set("   |   ".join([f"Found {len(found)} device(s)."] + problems))
 
     def _refresh_channel_list(self, devices):
         self.available_channels = [channel for device in devices for channel in device.channels]
-        # keep chosen channels visible while their device is disconnected
-        self.available_channels += [c for c in self.channels if c not in self.available_channels]
-        self.channel_list.delete(0, tk.END)
-        for index, channel in enumerate(self.available_channels):
-            self.channel_list.insert(tk.END, channel)
-            if channel in self.channels:
-                self.channel_list.selection_set(index)
+        # keep the profile's channels visible while their device is disconnected
+        self.available_channels += [c for c in self.profile_entries if c not in self.available_channels]
+        self._fill_channel_list()
 
-    def _refresh_profile_channels(self):
-        self.profile_channel_list.delete(0, tk.END)
+    def _fill_channel_list(self):
+        self.channel_list.delete(0, tk.END)
         for channel in self.available_channels:
-            self.profile_channel_list.insert(tk.END, channel)
+            self.channel_list.insert(tk.END, channel)
 
     def _refresh_calibration_channels(self):
         channels = list(self.available_channels)
@@ -589,18 +521,21 @@ class App:
             )
 
     def add_profile_channels(self):
-        selected = self.profile_channel_list.curselection()
+        selected = [self.channel_list.get(index) for index in self.channel_list.curselection()]
         if not selected:
             messagebox.showwarning(
                 "No channels selected", "Select one or more channels to add."
             )
             return
-        for index in selected:
-            channel = self.profile_channel_list.get(index)
-            if channel not in self.profile_entries:
-                self.profile_entries[channel] = self._calibrated_entry(channel)
+        new = [channel for channel in selected if channel not in self.profile_entries]
+        for channel in new:
+            self.profile_entries[channel] = self._calibrated_entry(channel)
         self._refresh_profile_tree()
-        self.profile_status_var.set("Added selected channels to the profile.")
+        self.profile_tree.selection_set((new or selected)[0])  # ready to edit
+        self.profile_tree.see((new or selected)[0])
+        self.profile_status_var.set(
+            f"Added {len(new)} channel(s). Edit them below, then Apply to Monitor." if new
+            else "Already in the profile.")
 
     def remove_profile_entry(self):
         selected = self.profile_tree.selection()
@@ -782,7 +717,7 @@ class App:
 
     def _read_channel(self, channel, done):
         entry = self.profile_entries.get(channel, new_entry(channel))
-        one = Input(channel, entry["range"] or self._volts(), entry["mode"])
+        one = Input(channel, entry["range"] or self.default_range, entry["mode"])
         return self.device_work(
             lambda: device_for(channel).read([one])[0], lambda value, error: done(value, error)
         )
@@ -875,7 +810,7 @@ class App:
         if self.profile_entries.get(channel, new_entry(channel))["sensor"] != "linear":
             messagebox.showwarning(
                 "Not a linear sensor", "This channel is set to a temperature sensor, which has its own curve. "
-                "To calibrate it as a straight line, set its Sensor to linear on the Profiles tab first."
+                "To calibrate it as a straight line, set its Sensor to linear on the Configure tab first."
             )
             return
         if len(self.calibration_points) < 2:
@@ -968,51 +903,27 @@ class App:
                 f"Could not unreserve {name}: {error}" if error else f"Unreserved {name}.")):
             self.discovery_status_var.set(f"Unreserving {name}...")
 
-    def apply_configuration(self):
-        selected = self.channel_list.curselection()
-        channels = [self.channel_list.get(index) for index in selected]
-        if not channels:
-            messagebox.showwarning(
-                "No channels selected", "Select at least one analog input channel."
-            )
-            return
+    def _read_defaults(self):
+        """Take over the default rate and range as typed."""
         try:
-            rate = float(self.rate_entry.get())
-            minimum = float(self.min_entry.get())
-            maximum = float(self.max_entry.get())
-            if rate <= 0 or minimum >= maximum:
-                raise ValueError
-        except ValueError:
-            messagebox.showwarning(
-                "Invalid settings",
-                "Use a positive sample rate and minimum voltage below maximum voltage.",
-            )
-            return
+            rate, volts = files.check_defaults(self.rate_entry.get(), self.range_entry.get())
+        except ValueError as exc:
+            messagebox.showwarning("Invalid settings", str(exc))
+            return False
+        self.sample_rate, self.default_range = rate, volts
+        self._update_config_summary()
+        return True
 
-        if self.running:
-            messagebox.showwarning("Acquisition running", "Stop acquisition first.")
-            return
-
-        self.sample_rate = rate
-        self.input_range = (minimum, maximum)
-        for channel in list(self.profile_entries):
-            self.profile_entries[channel]["enabled"] = channel in channels
-        for channel in channels:
-            self.profile_entries.setdefault(
-                channel, self._calibrated_entry(channel)
-            )
-            self.profile_entries[channel]["enabled"] = True
-        self._refresh_profile_tree()
-        self._apply_profile_to_monitor()
-        self.config_status_var.set(
-            f"Applied {len(channels)} channel(s) and settings to Monitor."
-        )
+    def _show_defaults(self):
+        for entry, value in ((self.rate_entry, self.sample_rate), (self.range_entry, self.default_range)):
+            entry.delete(0, tk.END)
+            entry.insert(0, f"{value:.10g}")
 
     def apply_profile(self):
         if self.running:
             messagebox.showwarning("Acquisition running", "Stop acquisition first.")
             return
-        if self._apply_profile_to_monitor():
+        if self._read_defaults() and self._apply_profile_to_monitor():
             self.profile_status_var.set(
                 f"Applied profile '{self.profile_name}' to Monitor."
             )
@@ -1031,7 +942,9 @@ class App:
         if not mappings:
             messagebox.showwarning("Empty profile", "Add at least one channel mapping first.")
             return
-        configuration = files.profile(name, mappings)
+        if not self._read_defaults():
+            return
+        configuration = files.profile(name, mappings, self.sample_rate, self.default_range)
         try:
             with open(path, "w", encoding="utf-8") as file:
                 json.dump(configuration, file, indent=2)
@@ -1059,6 +972,7 @@ class App:
             with open(path, "r", encoding="utf-8") as file:
                 configuration = json.load(file)
             name, entries = files.parse_profile(configuration)
+            rate, volts = files.parse_defaults(configuration, self.sample_rate, self.default_range)
         except (OSError, json.JSONDecodeError, ValueError, TypeError) as exc:
             messagebox.showerror("Invalid measurement profile", str(exc))
             return
@@ -1067,125 +981,21 @@ class App:
         self.profile_name_entry.delete(0, tk.END)
         self.profile_name_entry.insert(0, name)
         self.profile_entries = {entry["channel"]: entry for entry in entries}
+        self.sample_rate, self.default_range = rate, volts
+        self._show_defaults()
+        self.available_channels += [c for c in self.profile_entries if c not in self.available_channels]
+        self._fill_channel_list()
         self._offer_saved_calibrations()
         self._refresh_profile_tree()
         if self._apply_profile_to_monitor():
             self.profile_status_var.set(f"Loaded and applied profile: {path}")
-
-    def save_config(self):
-        path = filedialog.asksaveasfilename(
-            title="Save monitor configuration",
-            defaultextension=".json",
-            filetypes=[("JSON files", "*.json"), ("All files", "*.*")],
-            initialfile="monitor_config.json",
-        )
-        if not path:
-            return
-
-        configuration = {
-            "format": "AMADAQ monitor configuration",
-            "version": 1,
-            "channels": self.channels,
-            "sample_rate": self.sample_rate,
-            "input_range": {
-                "minimum": self.input_range[0],
-                "maximum": self.input_range[1],
-            },
-        }
-        try:
-            with open(path, "w", encoding="utf-8") as file:
-                json.dump(configuration, file, indent=2)
-                file.write("\n")
-            self.config_status_var.set(f"Saved configuration: {path}")
-        except OSError as exc:
-            messagebox.showerror("Could not save configuration", str(exc))
-
-    def load_config(self):
-        if self.running:
-            messagebox.showwarning(
-                "Acquisition running", "Stop acquisition before loading a configuration."
-            )
-            return
-
-        path = filedialog.askopenfilename(
-            title="Load monitor configuration",
-            filetypes=[("JSON files", "*.json"), ("All files", "*.*")],
-        )
-        if not path:
-            return
-
-        try:
-            with open(path, "r", encoding="utf-8") as file:
-                configuration = json.load(file)
-            channels, rate, input_range = self._parse_config(configuration)
-        except (OSError, json.JSONDecodeError, ValueError, TypeError) as exc:
-            messagebox.showerror("Invalid monitor configuration", str(exc))
-            return
-
-        self.channels = channels
-        self.sample_rate = rate
-        self.input_range = input_range
-        for channel in list(self.profile_entries):
-            self.profile_entries[channel]["enabled"] = channel in channels
-        for channel in channels:
-            self.profile_entries.setdefault(
-                channel, self._calibrated_entry(channel)
-            )
-            self.profile_entries[channel]["enabled"] = True
-        self._refresh_profile_tree()
-        self.rate_entry.delete(0, tk.END)
-        self.rate_entry.insert(0, str(rate))
-        self.min_entry.delete(0, tk.END)
-        self.min_entry.insert(0, str(input_range[0]))
-        self.max_entry.delete(0, tk.END)
-        self.max_entry.insert(0, str(input_range[1]))
-
-        # Keep loaded channels visible even if the device is temporarily
-        # disconnected. They will be checked again when acquisition starts.
-        for channel in channels:
-            if channel not in self.available_channels:
-                self.available_channels.append(channel)
-                self.channel_list.insert(tk.END, channel)
-        for index in range(self.channel_list.size()):
-            self.channel_list.selection_clear(index)
-            if self.channel_list.get(index) in channels:
-                self.channel_list.selection_set(index)
-
-        self._reset_plot()
-        self._update_config_summary()
-        self.config_status_var.set(f"Loaded configuration: {path}")
-
-    @staticmethod
-    def _parse_config(configuration):
-        if not isinstance(configuration, dict):
-            raise ValueError("The JSON root must be an object.")
-
-        channels = configuration.get("channels")
-        if not isinstance(channels, list) or not channels or not all(
-            isinstance(channel, str) and channel.strip() for channel in channels
-        ):
-            raise ValueError("'channels' must be a non-empty list of channel names.")
-        channels = [channel.strip() for channel in channels]
-
-        rate = float(configuration["sample_rate"])
-        input_range = configuration["input_range"]
-        minimum = float(input_range["minimum"])
-        maximum = float(input_range["maximum"])
-        if rate <= 0:
-            raise ValueError("'sample_rate' must be greater than zero.")
-        if minimum >= maximum:
-            raise ValueError("The input range minimum must be below the maximum.")
-        return channels, rate, (minimum, maximum)
-
-    def _volts(self):
-        return max(abs(v) for v in self.input_range)
 
     def _update_config_summary(self):
         self.config_summary_var.set(
             f"Profile: {self.profile_name}   |   "
             f"Channels: {', '.join(self.channels) or 'none yet'}   |   "
             f"Default rate: {self.sample_rate:g} Hz   |   "
-            f"Default range: \u00b1{self._volts():g} V"
+            f"Default range: \u00b1{self.default_range:g} V"
         )
 
     def start_acquisition(self, save=True):
@@ -1198,11 +1008,13 @@ class App:
         active_entries = self._active_profile_entries()
         if not active_entries:
             messagebox.showwarning(
-                "No active channels", "Choose channels on the Configure or Profiles tab first."
+                "No active channels", "Add channels on the Configure tab first."
             )
             return
+        if not self._read_defaults():
+            return
         try:
-            jobs = make_jobs(active_entries, self.sample_rate, self._volts())
+            jobs = make_jobs(active_entries, self.sample_rate, self.default_range)
         except Exception as exc:
             messagebox.showerror("Could not start", str(exc))
             return

@@ -94,7 +94,7 @@ Prints 100 and 5000, then a number close to but not exactly 70001. If it prints 
 python -m amadaq
 ```
 
-**6. Planned test.** On the Profiles tab set two NI 9220 channels to 5000 and five to ten NI 9205 channels to 100. Record for 10 minutes, then press Stop.
+**6. Planned test.** On the Configure tab set two NI 9220 channels to 5000 and five to ten NI 9205 channels to 100. Record for 10 minutes, then press Stop.
 
 - The values on the Monitor tab start within a few seconds and keep moving, also at 100 per second.
 - Stop finishes within about a second.
