@@ -1,0 +1,26 @@
+# Copies the wiki/ folder to the Wiki tab.
+name: Update Wiki tab
+on:
+  push:
+    branches: [main]
+    paths: ["wiki/**", "tools/build_wiki.py", ".github/workflows/wiki.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: wiki
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git clone "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.wiki.git" ../tab
+          python3 tools/build_wiki.py ../tab
+          cd ../tab
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || git commit -m "Copy wiki folder from $GITHUB_SHA"
+          git push

@@ -2,6 +2,8 @@
 
 Records analog inputs from an NI cDAQ and an NI DAQPad-6016 in one window.
 
+**Wiring a sensor?** See the [test stand wiki](https://github.com/prs2026/AMADAQ/wiki), or the same pages in the [wiki folder](wiki/README.md) if you are offline.
+
 **Status:** recording from the real cDAQ works, and it reconnects after its cable or power is interrupted. Recording from two real DAQPad-6016 units works too, but not yet tried through the window. Long cDAQ recordings on battery power are still to be tested. The earlier cDAQ-only window is still in [python/](python/README.md).
 
 ## Set up on a new computer
@@ -9,7 +11,7 @@ Records analog inputs from an NI cDAQ and an NI DAQPad-6016 in one window.
 You need 64-bit Windows and an internet connection.
 
 1. Install 64-bit Python 3.10 or newer from [python.org](https://www.python.org/downloads/).
-2. Get this folder. The repo is private, so sign in to GitHub with an account that has access. Then run `git clone https://github.com/prs2026/AMADAQ`, or choose **Code > Download ZIP** and unpack it.
+2. Get this folder: run `git clone https://github.com/prs2026/AMADAQ`, or choose **Code > Download ZIP** and unpack it.
 3. Double-click `setup.bat`. It installs every Python package into `.venv` in this folder. If you move the folder, delete `.venv` and run it again.
 4. Do the step for your hardware:
 
@@ -74,6 +76,7 @@ If the connection drops, the app keeps trying to reconnect. The recording contin
 | `daqpad6016/` | Our USB driver for the DAQPad-6016 |
 | `scxi_digitizer/` | Preparation for the custom SCXI card |
 | `python/` | The earlier cDAQ window |
+| `wiki/` | [How to wire each sensor](wiki/README.md), channel map, calibration and troubleshooting |
 | `docs/` | [Merge plan](docs/merge-plan.md), [6016 driver plan](docs/driver-plan.md) |
 
 ## Tests
