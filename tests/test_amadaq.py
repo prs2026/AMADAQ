@@ -21,6 +21,7 @@ from amadaq.devices.daqpad import DaqPad  # noqa: E402
 from amadaq.devices.simulated import Simulated  # noqa: E402
 from amadaq import session  # noqa: E402
 from amadaq.session import Session, make_jobs  # noqa: E402
+from scxi_digitizer import thermocouple as tc  # noqa: E402
 from test_files import Simulated as FakeUsb  # noqa: E402
 
 OLD_PROFILE = {"format": "AMADAQ measurement profile", "version": 1, "name": "default", "channels": [
@@ -165,6 +166,36 @@ class Files(Base):
                     {"channels": [{"channel": "a", "mode": "x"}]}, {"channels": [{"channel": "a"}] * 2}):
             with self.assertRaises(ValueError):
                 files.parse_profile(bad)
+
+    def test_thermocouple_live_and_csv(self):
+        """Type K at 200 C and type T at 100 C, with the terminals at 30 C, measured or typed in."""
+        r = 10e3 * np.exp(3950 * (1 / 303.15 - 1 / 298.15))
+        k = (tc.millivolts("K", 200) - tc.millivolts("K", 30)) / 1000
+        t = (tc.millivolts("T", 100) - tc.millivolts("T", 30)) / 1000
+        volts = np.tile([k, 5 * r / (r + 10e3), t, 2.0, 0.2], (50, 1))
+        raw = [{"channel": "k", "sensor": "type K", "terminals": "th"}, {"channel": "th", "sensor": "10k thermistor"},
+               {"channel": "t", "sensor": "type T", "terminals": "30", "scale": 1.8, "offset": 32, "graph": "TCs"},
+               {"channel": "p", "scale": 100, "offset": -50}, {"channel": "open", "sensor": "type K"}]
+        es = files.parse_profile({"channels": raw})[1]
+        files.check_terminals(es)
+        expected = [200, 30, 212, 150, np.nan]
+        live = session.Live(es, 100, [1.0] * 5)
+        live.add(volts)
+        np.testing.assert_allclose(live.value, expected, atol=0.01)
+        rec = files.Recording(self.dir / "r", "x", 100, "<f8", es, [1.0] * 5)
+        rec.begin_segment(files.now())
+        rec.append(volts)
+        rec.close()
+        with open(files.to_csv(self.dir / "r")[0], encoding="utf-8") as f:
+            rows = list(csv.reader(f))
+        np.testing.assert_allclose([float(v) for v in rows[-1][7:]], expected, atol=0.01)
+        for bad in ({"sensor": "type X"}, {"sensor": "type K", "terminals": 500}, {"sensor": "type K", "terminals": "a"}):
+            with self.assertRaises(ValueError):
+                files.parse_profile({"channels": [{"channel": "a", **bad}]})
+        es[1]["sensor"] = "type T"
+        for wrong in (es, es[:1]):
+            with self.assertRaises(ValueError):
+                files.check_terminals(wrong)
 
     def test_filter_matches_the_earlier_gui(self):
         data = np.random.default_rng(1).normal(size=(1000, 1))

@@ -27,6 +27,12 @@ class Thermocouple(unittest.TestCase):
         self.assertAlmostEqual(float(tc.scxi1303_celsius(1.480)), 16.7, delta=0.1)  # read on the bench
         self.assertTrue(np.isnan(tc.scxi1303_celsius(2.2)))
 
+    def test_thermistor(self):
+        self.assertAlmostEqual(float(tc.thermistor_celsius(2.5)), 25, places=6)
+        r = 10e3 * np.exp(3950 * (1 / 323.15 - 1 / 298.15))  # at 50 C
+        self.assertAlmostEqual(float(tc.thermistor_celsius(5 * r / (r + 10e3))), 50, places=6)
+        self.assertTrue(np.isnan(tc.thermistor_celsius([-0.1, 0, 5, 5.1, 0.01, 4.99])).all())
+
 
 if __name__ == "__main__":
     unittest.main()

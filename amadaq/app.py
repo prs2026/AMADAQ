@@ -146,9 +146,7 @@ class App:
         self.values_frame.pack(fill=tk.X, pady=(0, 8))
         self.value_vars: list[tk.StringVar] = []
 
-        self.figure = Figure(figsize=(9, 5))
-        self.axes = self.figure.add_subplot()
-        self.figure.subplots_adjust(bottom=0.12, left=0.09, right=0.98, top=0.92)
+        self.figure = Figure(figsize=(9, 5), layout="constrained")
         self.canvas = FigureCanvasTkAgg(self.figure, master=self.monitor_tab)
         self.canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
         self._reset_plot()
@@ -325,6 +323,9 @@ class App:
             "rate",
             "range",
             "mode",
+            "sensor",
+            "terminals",
+            "graph",
         )
         self.profile_tree = ttk.Treeview(
             configured, columns=columns, show="headings", height=10
@@ -341,6 +342,9 @@ class App:
             "rate": "Rate",
             "range": "Range \u00b1V",
             "mode": "Mode",
+            "sensor": "Sensor",
+            "terminals": "Terminals \u00b0C",
+            "graph": "Graph",
         }
         widths = {
             "enabled": 45,
@@ -354,11 +358,20 @@ class App:
             "rate": 60,
             "range": 65,
             "mode": 50,
+            "sensor": 95,
+            "terminals": 85,
+            "graph": 90,
         }
         for column in columns:
             self.profile_tree.heading(column, text=headings[column])
             self.profile_tree.column(column, width=widths[column], anchor=tk.W)
+        self.profile_tree.configure(displaycolumns=(
+            "enabled", "channel", "label", "sensor", "terminals", "graph", "scale", "offset", "units",
+            "rate", "range", "mode", "filter", "window"))
         self.profile_tree.pack(fill=tk.BOTH, expand=True)
+        across = ttk.Scrollbar(configured, orient=tk.HORIZONTAL, command=self.profile_tree.xview)
+        across.pack(fill=tk.X)
+        self.profile_tree.configure(xscrollcommand=across.set)
         self.profile_tree.bind("<<TreeviewSelect>>", self._profile_entry_selected)
 
         editor = ttk.LabelFrame(configured, text="Edit selected mapping", padding=8)
@@ -398,6 +411,21 @@ class App:
         ):
             ttk.Label(editor, text=text).grid(row=2, column=column, padx=3, pady=(6, 0))
             widget.grid(row=3, column=column, padx=3)
+        self.profile_sensor_var = tk.StringVar(value="linear")
+        self.profile_terminals_var = tk.StringVar()
+        self.profile_graph_var = tk.StringVar()
+        sensor = ttk.Combobox(editor, textvariable=self.profile_sensor_var, values=files.SENSORS,
+                              state="readonly", width=13)
+        sensor.bind("<<ComboboxSelected>>", self._sensor_chosen)
+        self.profile_terminals_combo = ttk.Combobox(editor, textvariable=self.profile_terminals_var, width=22)
+        self.profile_graph_combo = ttk.Combobox(editor, textvariable=self.profile_graph_var, width=16)
+        for column, span, text, widget in (
+            (1, 1, "Sensor", sensor),
+            (2, 2, "Terminals: \u00b0C or channel", self.profile_terminals_combo),
+            (4, 2, "Graph (blank = main)", self.profile_graph_combo),
+        ):
+            ttk.Label(editor, text=text).grid(row=4, column=column, columnspan=span, padx=3, pady=(6, 0))
+            widget.grid(row=5, column=column, columnspan=span, padx=3)
         ttk.Button(
             editor, text="Update Mapping", command=self.update_profile_entry
         ).grid(row=1, column=5, padx=(8, 0))
@@ -554,6 +582,9 @@ class App:
                     entry["rate"] or "default",
                     entry["range"] or "default",
                     entry["mode"],
+                    entry["sensor"],
+                    entry["terminals"] if entry["sensor"] in files.THERMOCOUPLES else "",
+                    entry["graph"] or "main",
                 ),
             )
 
@@ -604,6 +635,29 @@ class App:
             widget.delete(0, tk.END)
             widget.insert(0, "" if entry[key] is None else f"{entry[key]:g}")
         self.profile_mode_var.set(entry["mode"])
+        self.profile_sensor_var.set(entry["sensor"])
+        at = entry["terminals"]
+        self.profile_terminals_var.set(at if isinstance(at, str) else f"{at:g}")
+        self.profile_graph_var.set(entry["graph"])
+        others = [e for e in self.profile_entries.values() if e is not entry]
+        self.profile_terminals_combo["values"] = [
+            e["channel"] for e in others if e["sensor"] == "10k thermistor" or e["units"] in ("\u00b0C", "C", "degC")]
+        self.profile_graph_combo["values"] = sorted({e["graph"] for e in self.profile_entries.values()} - {""})
+
+    def _sensor_chosen(self, _event=None):
+        """A sensor has its own curve, so a scale meant for plain volts would give nonsense."""
+        sensor = self.profile_sensor_var.get()
+        units = {"linear": "V"}.get(sensor, "\u00b0C")
+        for widget, text in ((self.profile_scale_entry, "1"), (self.profile_offset_entry, "0"),
+                             (self.profile_units_entry, units),
+                             (self.profile_range_entry, "0.05" if sensor in files.THERMOCOUPLES else "")):
+            widget.delete(0, tk.END)
+            widget.insert(0, text)
+        if not self.profile_terminals_var.get().strip():
+            self.profile_terminals_var.set("25")
+        self.profile_status_var.set("Scale, offset, units and range were reset for this sensor. " + (
+            "Enter the temperature at the terminals, or the channel that measures it, then Update Mapping."
+            if sensor in files.THERMOCOUPLES else "Check them, then Update Mapping."))
 
     def update_profile_entry(self):
         selected = self.profile_tree.selection()
@@ -626,6 +680,9 @@ class App:
                 "rate": self.profile_rate_entry.get().strip(),
                 "range": self.profile_range_entry.get().strip(),
                 "mode": self.profile_mode_var.get(),
+                "sensor": self.profile_sensor_var.get(),
+                "terminals": self.profile_terminals_var.get(),
+                "graph": self.profile_graph_var.get(),
             })
         except ValueError as exc:
             messagebox.showwarning("Invalid mapping", str(exc))
@@ -682,7 +739,7 @@ class App:
         changed = []
         for entry in self.profile_entries.values():
             new = self._calibrated_entry(entry["channel"])
-            if entry["channel"] in self.calibrations and (
+            if entry["sensor"] == "linear" and entry["channel"] in self.calibrations and (
                     (new["scale"], new["offset"]) != (entry["scale"], entry["offset"])):
                 changed.append((entry, new))
         lines = [
@@ -815,6 +872,12 @@ class App:
             )
             return
         channel = self.calibration_channel_var.get()
+        if self.profile_entries.get(channel, new_entry(channel))["sensor"] != "linear":
+            messagebox.showwarning(
+                "Not a linear sensor", "This channel is set to a temperature sensor, which has its own curve. "
+                "To calibrate it as a straight line, set its Sensor to linear on the Profiles tab first."
+            )
+            return
         if len(self.calibration_points) < 2:
             messagebox.showwarning(
                 "Not enough points", "Capture at least two calibration points."
@@ -1182,14 +1245,15 @@ class App:
                         x = np.repeat(times, 2)
                         self.lines[column + i].set_data(x, np.column_stack((low[:, i], high[:, i])).ravel())
                     if job.live.value is not None:
-                        self.value_vars[column + i].set(
-                            f"{entry['label']}: {job.live.value[i]:.5g} {entry['units']}".rstrip()
-                        )
+                        value = job.live.value[i]
+                        self.value_vars[column + i].set(f"{entry['label']}: " + (
+                            "out of range" if np.isnan(value) else f"{value:.5g} {entry['units']}".rstrip()))
                 newest = max(newest, times[-1] if len(times) else 0.0)
             column += len(job.entries)
-        self.axes.set_xlim(max(0.0, newest - DISPLAY_SECONDS), max(DISPLAY_SECONDS, newest))
-        self.axes.relim()
-        self.axes.autoscale_view(scalex=False, scaley=True)
+        for axes in self.figure.axes:
+            axes.set_xlim(max(0.0, newest - DISPLAY_SECONDS), max(DISPLAY_SECONDS, newest))
+            axes.relim()
+            axes.autoscale_view(scalex=False, scaley=True)
         self.canvas.draw_idle()
         if self.session.stop_event.is_set():
             self.status_var.set("Stopping...")
@@ -1212,18 +1276,20 @@ class App:
                 side=tk.LEFT, padx=(0, 15)
             )
 
-        self.axes.clear()
-        self.axes.set_title("Analog input")
-        self.axes.set_xlabel("Time (s)")
-        self.axes.set_ylabel("Value")
-        self.axes.grid(True)
-        self.lines = []
-        for channel in self.channels:
-            entry = self.profile_entries.get(channel, new_entry(channel))
-            line, = self.axes.plot([], [], label=entry.get("label", channel))
-            self.lines.append(line)
-        if self.lines:
-            self.axes.legend(loc="upper right")
+        entries = [self.profile_entries.get(channel, new_entry(channel)) for channel in self.channels]
+        names = list(dict.fromkeys(entry["graph"] for entry in entries)) or [""]
+        self.figure.clear()
+        graphs = dict(zip(names, self.figure.subplots(len(names), squeeze=False)[:, 0]))
+        self.lines = [graphs[e["graph"]].plot([], [], label=e["label"])[0] for e in entries]
+        for name, axes in graphs.items():
+            units = {e["units"] for e in entries if e["graph"] == name}
+            axes.set_title(name or "Analog input")
+            axes.set_ylabel((units.pop() if len(units) == 1 else "") or "Value")
+            axes.grid(True)
+            if entries:
+                axes.legend(loc="upper right")
+            axes.label_outer()
+        axes.set_xlabel("Time (s)")
         self.canvas.draw_idle()
 
     def _acquisition_finished(self):

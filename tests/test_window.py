@@ -117,6 +117,48 @@ class Window(unittest.TestCase):
             self.assertEqual(a.profile_entries[channel]["scale"], scale)
         a.close()
 
+    def test_thermocouple_and_separate_graphs(self):
+        a = self.app
+        self.choose(0, 1, 2)
+        self.assertEqual(len(a.figure.axes), 1)
+
+        def edit(channel, sensor=None, **fields):
+            a.profile_tree.selection_set(channel)
+            self.root.update()
+            if sensor:
+                a.profile_sensor_var.set(sensor)
+                a._sensor_chosen()
+            for name, value in fields.items():
+                getattr(a, f"profile_{name}_var").set(value)
+            a.update_profile_entry()
+
+        a.profile_entries["Sim/ai1"]["scale"] = 24390.0
+        edit("Sim/ai0", "10k thermistor", graph="Temperatures")
+        edit("Sim/ai1", "type K", graph="Temperatures", terminals="Sim/ai0")
+        self.assertIn("Sim/ai0", a.profile_terminals_combo["values"])
+        e = a.profile_entries["Sim/ai1"]
+        self.assertEqual((e["scale"], e["units"], e["range"], e["terminals"]), (1.0, "\u00b0C", 0.05, "Sim/ai0"))
+        a.apply_profile()
+        self.assertEqual([x.get_title() for x in a.figure.axes], ["Temperatures", "Analog input"])
+        self.assertEqual([a.figure.axes.index(line.axes) for line in a.lines], [0, 0, 1])
+        self.assertEqual([x.get_ylabel() for x in a.figure.axes], ["\u00b0C", "V"])
+
+        a.start_acquisition(False)
+        self.spin(1)
+        self.assertGreater(len(a.lines[2].get_xdata()), 100)
+        a.stop_acquisition()
+        self.wait(lambda: not a.running)
+        self.assertEqual(self.dialogs, [])
+
+        a.calibration_channel_var.set("Sim/ai1")
+        a.complete_calibration()  # refused: a straight line would replace the type K curve
+        edit("Sim/ai1", terminals="")
+        self.assertEqual([d[0] for d in self.dialogs], ["Not a linear sensor", "Invalid mapping"])
+        a.profile_entries["Sim/ai0"]["enabled"] = False
+        a.start_acquisition(False)
+        self.assertEqual((a.running, self.dialogs[-1][0]), (False, "Could not start"))
+        a.close()
+
     def test_old_profile_and_mapping_edit(self):
         a, path = self.app, self.dir / "old.json"
         path.write_text(json.dumps(OLD_PROFILE))

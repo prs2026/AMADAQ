@@ -3,6 +3,8 @@
 The same formulas as thermocouple.h in the bench firmware (nidaqstuff), so the card and the PC agree.
 They suit any input, not only the SCXI card.
 """
+from functools import lru_cache
+
 import numpy as np
 
 # NIST ITS-90 reference functions: degrees C to millivolts, lowest power first
@@ -31,16 +33,29 @@ def millivolts(kind, celsius):
     return np.where(c < 0, np.polynomial.polynomial.polyval(c, below), high)
 
 
+@lru_cache
+def _table(kind):
+    c = np.linspace(BOTTOM, TOP[kind], 20001)  # error from the straight lines between points: under 0.001 C
+    return millivolts(kind, c), c
+
+
 def celsius(kind, mv):
     """The inverse. NaN outside -200 C to the top of the type's range."""
-    mv = np.asarray(mv, float)
-    table = np.linspace(BOTTOM, TOP[kind], 20001)  # error from the straight lines between points: under 0.001 C
-    return np.interp(mv, millivolts(kind, table), table, left=np.nan, right=np.nan)
+    return np.interp(np.asarray(mv, float), *_table(kind), left=np.nan, right=np.nan)
 
 
 def temperature(kind, volts, junction_celsius):
     """Temperature at the tip, from the volts at the terminals and the terminals' own temperature."""
     return celsius(kind, np.asarray(volts) * 1000 + millivolts(kind, junction_celsius))
+
+
+def thermistor_celsius(volts, supply=5.0, series=10e3, r25=10e3, beta=3950.0):
+    """Thermistor from the input to ground, with a resistor from the supply to the input. NaN outside -40 to 125 C."""
+    v = np.asarray(volts, float)
+    good = (v > 0) & (v < supply)
+    v = np.where(good, v, supply / 2)
+    c = 1 / (1 / 298.15 + np.log(series * v / (supply - v) / r25) / beta) - 273.15
+    return np.where(good & (c >= -40) & (c <= 125), c, np.nan)
 
 
 def scxi1303_celsius(volts):

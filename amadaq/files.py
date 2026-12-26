@@ -12,7 +12,11 @@ from pathlib import Path
 
 import numpy as np
 
+from scxi_digitizer import thermocouple
+
 MODES = ("auto", "rse", "nrse", "diff")
+THERMOCOUPLES = {"type K": "K", "type T": "T"}
+SENSORS = ("linear", *THERMOCOUPLES, "10k thermistor")  # linear: only scale and offset
 
 
 class RecordingError(Exception):
@@ -107,6 +111,47 @@ class MovingAverage:
         return out
 
 
+class Convert:
+    """Volts to measured values, one column per channel. Scale and offset come last, after a sensor's own curve."""
+
+    def __init__(self, entries):
+        self.scale = np.array([e.get("scale", 1.0) for e in entries])
+        self.offset = np.array([e.get("offset", 0.0) for e in entries])
+        kinds = [e.get("sensor", "linear") for e in entries]
+        names = [e["channel"] for e in entries]
+        self.thermistors = [i for i, k in enumerate(kinds) if k == "10k thermistor"]
+        self.thermocouples = []  # (column, type, terminal temperature or None, column that measures it or None)
+        for i, k in enumerate(kinds):
+            if k in THERMOCOUPLES:
+                at = entries[i]["terminals"]
+                fixed = not isinstance(at, str)
+                self.thermocouples.append((i, THERMOCOUPLES[k], at if fixed else None,
+                                           None if fixed else names.index(at)))
+
+    def __call__(self, volts):
+        out = volts * self.scale + self.offset
+        for i in self.thermistors:
+            out[:, i] = thermocouple.thermistor_celsius(volts[:, i]) * self.scale[i] + self.offset[i]
+        for i, kind, fixed, column in self.thermocouples:  # last, because they may need another channel's result
+            terminals = fixed if column is None else out[:, column]
+            out[:, i] = thermocouple.temperature(kind, volts[:, i], terminals) * self.scale[i] + self.offset[i]
+        return out
+
+
+def check_terminals(entries):
+    """A thermocouple can take its terminal temperature from a channel in the same recording."""
+    by_name = {e["channel"]: e for e in entries}
+    for e in entries:
+        at = e.get("terminals")
+        if e.get("sensor") in THERMOCOUPLES and isinstance(at, str):
+            if at not in by_name:
+                raise ValueError(f"{e['label']} takes its terminal temperature from {at}, which must be switched on "
+                                 "in the profile, on the same kind of device and at the same rate.")
+            if by_name[at].get("sensor") in THERMOCOUPLES:
+                raise ValueError(f"{e['label']} can't take its terminal temperature from {at}, "
+                                 "because that is a thermocouple too.")
+
+
 def load(base):
     """Return (info, samples). Also works for a recording cut short by a crash."""
     base = Path(base)
@@ -128,8 +173,7 @@ def to_csv(base, out=None):
     info, data = load(base)
     entries, rate = info["channels"], info["rate"]
     counts = np.array([e["volts_per_count"] for e in entries])
-    scale = np.array([e.get("scale", 1.0) for e in entries])
-    offset = np.array([e.get("offset", 0.0) for e in entries])
+    convert = Convert(entries)
     segments = [(s["first_scan"], datetime.fromisoformat(s["started"])) for s in info["segments"]]
     average = MovingAverage(entries)
     out = Path(out or part(base, ".csv"))
@@ -143,7 +187,7 @@ def to_csv(base, out=None):
             average.reset()
             for i in range(first, last, 20000):
                 volts = data[i:min(i + 20000, last)] * counts
-                rows = np.hstack((volts, average(volts) * scale + offset)).tolist()
+                rows = np.hstack((volts, convert(average(volts)))).tolist()
                 for j, row in enumerate(rows, i - first):
                     clock = (started + timedelta(seconds=j / rate)).isoformat(timespec="milliseconds")
                     w.writerow([clock, round(begins + j / rate, 7)] + [f"{v:.7g}" for v in row])
@@ -152,9 +196,14 @@ def to_csv(base, out=None):
 
 # profiles and settings ---------------------------------------------------------
 def new_entry(channel):
-    """rate and range None mean: use the values on the Configure tab."""
+    """rate and range None mean: use the values on the Configure tab.
+
+    terminals is the temperature where a thermocouple meets the device: a number in C, or the channel measuring it.
+    Channels with the same graph name share a graph.
+    """
     return {"channel": channel, "label": channel, "scale": 1.0, "offset": 0.0, "units": "V", "enabled": True,
-            "filter_enabled": False, "filter_window": 10, "rate": None, "range": None, "mode": "auto"}
+            "filter_enabled": False, "filter_window": 10, "rate": None, "range": None, "mode": "auto",
+            "sensor": "linear", "terminals": 25.0, "graph": ""}
 
 
 def check_entry(raw):
@@ -176,6 +225,19 @@ def check_entry(raw):
     e["mode"] = raw.get("mode", "auto")
     if not good or e["mode"] not in MODES:
         raise ValueError(f"Invalid scale, offset, filter window, rate, range or mode for {e['channel']}.")
+    e["sensor"] = raw.get("sensor", "linear")
+    if e["sensor"] not in SENSORS:
+        raise ValueError(f"Unknown sensor for {e['channel']}: {e['sensor']}.")
+    at = str(raw.get("terminals", e["terminals"])).strip()
+    try:
+        e["terminals"] = float(at)
+        good = -40 <= e["terminals"] <= 125
+    except ValueError:
+        e["terminals"], good = at, bool(at) and at != e["channel"]
+    if e["sensor"] in THERMOCOUPLES and not good:
+        raise ValueError(f"The terminal temperature for {e['channel']} must be -40 to 125 \u00b0C, "
+                         "or the name of another channel that measures it.")
+    e["graph"] = str(raw.get("graph", "")).strip()
     e["label"] = str(raw.get("label", e["channel"])).strip() or e["channel"]
     e["units"] = str(raw.get("units", "")).strip()
     e["enabled"], e["filter_enabled"] = bool(raw.get("enabled", True)), bool(raw.get("filter_enabled", False))

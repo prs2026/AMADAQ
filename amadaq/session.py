@@ -25,6 +25,11 @@ def make_jobs(entries, rate, volts=10.0, find=device_for):
             raise DeviceError(f"{module} can only run at one rate, but its channels ask for "
                               f"{module_rates[module]:g} and {r:g}.")
         groups.setdefault((device.name, r), (device, []))[1].append(e)
+    for _, es in groups.values():
+        try:
+            files.check_terminals(es)
+        except ValueError as e:
+            raise DeviceError(str(e)) from e
     return [Job(device, es, r, volts) for (_, r), (device, es) in groups.items()]
 
 
@@ -37,8 +42,7 @@ class Live:
         self.size = max(1, round(rate * self.SECONDS / self.POINTS))
         self.points = deque(maxlen=int(self.SECONDS * rate / self.size) + 1)
         self.counts = np.array(volts_per_count)
-        self.scale = np.array([e.get("scale", 1.0) for e in entries])
-        self.offset = np.array([e.get("offset", 0.0) for e in entries])
+        self.convert = files.Convert(entries)
         self.average, self.rest, self.raw, self.value = files.MovingAverage(entries), None, None, None
         self.time = 0.0
 
@@ -48,7 +52,7 @@ class Live:
 
     def add(self, block):
         volts = block * self.counts
-        values = self.average(volts) * self.scale + self.offset
+        values = self.convert(self.average(volts))
         if self.rest is not None:
             values = np.concatenate((self.rest, values))
         k = len(values) // self.size
