@@ -4,9 +4,9 @@ Python software for recording analog inputs from an NI DAQPad-6016 on 64-bit Win
 
 ## Set up
 
-1. Install Python 3.10 or newer, then `pip install libusb1`.
+1. Install AMADAQ as described in the [main README](../README.md).
 2. Connect the 6016 and switch it on.
-3. As administrator, run `python tools/set_winusb.py`. It gives the 6016 Windows' built-in WinUSB driver. To undo it, uninstall the device in Device Manager.
+3. In a terminal opened as administrator, go to the AMADAQ folder and run `.venv\Scripts\python tools\set_winusb.py`. It gives the 6016 Windows' built-in WinUSB driver. To undo it, uninstall the device in Device Manager.
 
 ## Use
 
@@ -14,10 +14,10 @@ Run these from the AMADAQ folder:
 
 | Command | What it does |
 |---|---|
-| `python -m daqpad6016 info` | Show the serial number and calibration values |
-| `python -m daqpad6016 read example-settings.json` | Show the average voltage of each channel |
-| `python -m daqpad6016 record example-settings.json run1 --seconds 60` | Record to `run1.bin` and `run1.json`; leave out `--seconds` to record until Ctrl+C |
-| `python -m daqpad6016 convert run1` | Turn a recording into `run1.csv` |
+| `.venv\Scripts\python -m daqpad6016 info` | Show the serial number and calibration values |
+| `.venv\Scripts\python -m daqpad6016 read example-settings.json` | Show the average voltage of each channel |
+| `.venv\Scripts\python -m daqpad6016 record example-settings.json run1 --seconds 60` | Record to `run1.bin` and `run1.json`; leave out `--seconds` to record until Ctrl+C |
+| `.venv\Scripts\python -m daqpad6016 convert run1` | Turn a recording into `run1.csv` |
 
 ## Settings file
 
@@ -34,6 +34,6 @@ The 6016 has no single-ended-to-ground (RSE) mode. For a floating source such as
 
 ## Tests
 
-`python -m unittest discover -s tests` needs no hardware. It compares the driver's commands with a recording of NI's software in `captures/`.
+`.venv\Scripts\python -m unittest discover -s tests` needs no hardware. It compares the driver's commands with a recording of NI's software in `captures/`.
 
 How it works and what's next: [docs/driver-plan.md](driver-plan.md)

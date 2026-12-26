@@ -1,4 +1,5 @@
-numpy
-matplotlib
-libusb1
-nidaqmx
+# Needs 64-bit Python 3.10 or newer. Tested on Python 3.14 with the versions in the comments.
+numpy>=2,<3         # 2.5.5
+matplotlib>=3.8,<4  # 3.11.2, draws the live plot
+libusb1>=3,<4       # 3.4.0, talks to the DAQPad-6016
+nidaqmx>=1,<2       # 1.7.0, talks to the cDAQ; also needs NI-DAQmx (see README)

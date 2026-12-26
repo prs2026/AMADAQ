@@ -2,20 +2,33 @@
 
 Records analog inputs from an NI cDAQ and an NI DAQPad-6016 in one window.
 
-**Status:** recording from two real DAQPad-6016 units works, tested without the window. Short recordings from the real cDAQ work too, also without the window. Pulling its cable or power hasn't been tested. The earlier cDAQ-only window is still in [python/](python/README.md) until it has.
+**Status:** recording from the real cDAQ works, and it reconnects after its cable or power is interrupted. Recording from two real DAQPad-6016 units works too, but not yet tried through the window. Long cDAQ recordings on battery power are still to be tested. The earlier cDAQ-only window is still in [python/](python/README.md).
 
-## Set up
+## Set up on a new computer
 
-1. Install Python 3.10 or newer, then run `pip install -r requirements.txt` in this folder.
-2. For a cDAQ, install NI-DAQmx. You don't need to open NI MAX.
-3. For a DAQPad-6016, run `python tools/set_winusb.py` once as administrator. It needs no NI software. Details: [docs/daqpad6016.md](docs/daqpad6016.md)
+You need 64-bit Windows and an internet connection.
+
+1. Install 64-bit Python 3.10 or newer from [python.org](https://www.python.org/downloads/).
+2. Get this folder. The repo is private, so sign in to GitHub with an account that has access. Then run `git clone https://github.com/prs2026/AMADAQ`, or choose **Code > Download ZIP** and unpack it.
+3. Double-click `setup.bat`. It installs every Python package into `.venv` in this folder. If you move the folder, delete `.venv` and run it again.
+4. Do the step for your hardware:
+
+| Hardware | One-time step |
+|---|---|
+| cDAQ | Install NI's NI-DAQmx driver from [ni.com](https://www.ni.com/en/support/downloads/drivers/download.ni-daq-mx.html), or run `.venv\Scripts\python -m nidaqmx installdriver`. Restart if asked. Then add an Ethernet chassis once on the Discovery tab. You don't need to open NI MAX |
+| DAQPad-6016 | Connect it and switch it on. In a terminal opened **as administrator**, go to this folder and run `.venv\Scripts\python tools\set_winusb.py`. Do this for each unit. It needs no NI software. Details: [docs/daqpad6016.md](docs/daqpad6016.md) |
+
+To check the installation without hardware, run `.\amadaq.bat --simulated` in a terminal in this folder.
 
 ## Use
 
+Double-click `amadaq.bat`, or use a terminal in this folder:
+
 | Command | What it does |
 |---|---|
-| `python -m amadaq` | Open the window |
-| `python -m amadaq --simulated` | Also show a pretend device, to try it without hardware |
+| `.\amadaq.bat` | Open the window |
+| `.\amadaq.bat --simulated` | Also show a pretend device, to try it without hardware |
+| `.\amadaq.bat --folder D:\tests` | Save recordings somewhere else |
 
 - **cDAQ after a restart:** the app reserves the chassis itself when it starts. An Ethernet chassis this computer has never used must be added once on the Discovery tab.
 - **Record or Watch only:** Watch only shows the live plot and saves nothing.
@@ -35,7 +48,7 @@ They go in `recordings/`:
 | `measurement_….csv` | Written after you stop, if "Also save CSV" is ticked. Same columns as before |
 | `amadaq.log` | Errors and reconnections, with times |
 
-If the connection drops, the app keeps trying to reconnect. The recording continues with correct times, and the gap is listed in the `.json` file. To make a CSV later: `python -c "from amadaq.files import to_csv; to_csv('recordings/NAME')"`
+If the connection drops, the app keeps trying to reconnect. The recording continues with correct times, and the gap is listed in the `.json` file. To make a CSV later: `.venv\Scripts\python -c "from amadaq.files import to_csv; to_csv('recordings/NAME')"`
 
 ## Folders
 
@@ -49,4 +62,4 @@ If the connection drops, the app keeps trying to reconnect. The recording contin
 
 ## Tests
 
-`python -m unittest discover -s tests` takes about 30 seconds and needs no hardware.
+`.venv\Scripts\python -m unittest discover -s tests` takes about 30 seconds and needs no hardware.
