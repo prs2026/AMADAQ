@@ -34,9 +34,12 @@ Measured with the new version, switching the laptop's port off for about 8 s:
 
 | Part | Time |
 |---|---|
-| Port on until the chassis can be reached | 18 s. Windows needs about 3 s for the link; the rest is probably it choosing an address, because the port has no fixed one |
+| Port on until the chassis can be reached | 18 s. The link takes about 3 s and the laptop is ready after 6 s. The chassis itself doesn't answer until 18 s |
 | NI reserving the chassis and the recording starting | 13 s |
 
+- **A fixed address on the laptop's port didn't help.** It was set on 2026-12-25 (169.254.171.141, mask 255.255.0.0) and the time stayed at 18 s. To undo it, run as administrator: `netsh interface ipv4 set address name="Ethernet" dhcp`
+- **Untested idea:** the chassis may be looking for an address each time its link returns. A fixed address on the chassis might save up to about 11 s.
+- **Link lost while idle:** NI still lists the modules, but starting used to hang. The app now reserves at every start, which takes 0.1 s if nothing was lost. After a loss, it started by itself in 13 s.
 - **Not measured:** the new version with a real cable pull.
 - **Reserving can't be skipped.** Without it, NI hung for 15 s and then failed with -88708, and the chassis needed over a minute to settle.
 - **After a failed attempt** the chassis may accept a reservation but show no modules for a while. Waiting a minute and trying again fixed it.

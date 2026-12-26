@@ -13,8 +13,8 @@ log = logging.getLogger("amadaq")
 READ_TIMEOUT = 5.0  # seconds without data before the recording is restarted
 # NI error codes, named in nidaqmx/error_codes.py
 # NETWORK_DEVICE_NOT_RESERVED_BY_HOST, NETWORK_STATUS_CONNECTION_LOST, RETRIEVING_NETWORK_DEVICE_PROPERTIES
-# and "device cannot be accessed"
-LOST = (-201388, -201390, -201401, -201003)
+# "device cannot be accessed" and "resource is not available"
+LOST = (-201388, -201390, -201401, -201003, -88708)
 SERVICE_PORT = 3580  # NI's service locator, needed for normal use
 BUSY = (-50103, -200022)  # PAL_RESOURCE_RESERVED, RESOURCE_ALREADY_RESERVED
 
@@ -30,7 +30,11 @@ class CDaq(Device):
     label, name = "NI cDAQ", "NI cDAQ"
     _lock = threading.RLock()  # recordings at different rates share one chassis
     _reserved = {}  # chassis name: when it was last reserved
-    _failed = None  # when the last failed attempt still worked
+
+    def __init__(self):
+        # Reserve unless that was done since this time. A new recording always does it: after a link loss while
+        # idle, NI still lists the modules but hangs. It takes 0.1 s when the reservation still holds.
+        self._failed = time.perf_counter()
 
     # finding and reserving -----------------------------------------------------
     @classmethod
@@ -107,7 +111,7 @@ class CDaq(Device):
             return False
 
     @classmethod
-    def _prepare(cls, inputs, failed=None):
+    def _prepare(cls, inputs, failed):
         """Check the chassis answers. Reserve it if a module we need is missing, or if not reserved since `failed`."""
         from nidaqmx.system import System
         needed = {}
@@ -125,7 +129,7 @@ class CDaq(Device):
                                       "Check its power and cable, then refresh Discovery.")
                 if not cls._answers(chassis):
                     raise DeviceError(f"{name} isn't answering. Check its power and cable.")
-                if missing or (failed is not None and cls._reserved.get(name, failed) <= failed):
+                if missing or cls._reserved.get(name, failed) <= failed:
                     cls._reserve(chassis, modules)
 
     def _attempt(self, inputs, work):
@@ -199,6 +203,7 @@ class CDaq(Device):
                 write(data.T.astype("<f4"))
 
     def read(self, inputs, scans=100):
+        self._failed -= 30  # called twice a second by the Calibrate tab, so reserve only now and then
         return self._attempt(inputs, lambda: self._read(inputs, scans))
 
     def _read(self, inputs, scans):

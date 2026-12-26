@@ -79,13 +79,26 @@ class Limits(Base):
     def test_reserves_when_modules_are_listed_but_not_reserved(self):
         with self.assertLogs("amadaq"):
             data = self.record(CDaq(), 300)
-        self.assertEqual((self.ni.reserves, self.ni.starts, self.ni.closed), (1, 2, 2))
+        self.assertEqual((self.ni.reserves, self.ni.starts, self.ni.closed), (1, 1, 1))
         np.testing.assert_array_equal(data[:, 0], np.arange(len(data)))
 
-    def test_does_not_reserve_without_need(self):
+    def test_reserves_once_per_recording(self):
         self.ni.reserved = True
+        for n in (1, 2):
+            device = CDaq()
+            device.check([ONE], 1000)
+            self.record(device)
+            self.assertEqual(self.ni.reserves, n)
+
+    def test_reserves_again_if_lost_just_before_starting(self):
+        self.ni.start_errors = [-88708]
         self.record(CDaq())
-        self.assertEqual(self.ni.reserves, 0)
+        self.assertEqual((self.ni.reserves, self.ni.starts), (2, 2))
+
+    def test_calibrate_does_not_reserve_each_time(self):
+        for _ in range(5):
+            CDaq().read([ONE])
+        self.assertEqual(self.ni.reserves, 1)
 
     def test_leaves_ni_alone_while_the_chassis_is_away(self):
         self.ni.listed, self.answering = [], False
@@ -136,7 +149,7 @@ class Limits(Base):
 
     def test_two_recordings_reserve_once(self):
         """A recording that lost its link before the other one reserved doesn't reserve again."""
-        one, two = CDaq(), CDaq()
+        one, two = CDaq(), CDaq()  # made together, like the jobs of one recording
         with self.assertLogs("amadaq"):
             self.record(one)
             self.record(two, inputs=(TWO,))
@@ -169,7 +182,7 @@ class Limits(Base):
         self.ni.reserved, self.ni.start_errors = True, [-50103]
         with self.assertRaisesRegex(DeviceError, "NI MAX, or more than three different rates.*-50103"):
             self.record(CDaq())
-        self.assertEqual((self.ni.reserves, self.ni.closed), (0, 1))
+        self.assertEqual((self.ni.reserves, self.ni.closed), (1, 1))
 
     def test_check_and_read_reserve_too(self):
         for call in (lambda d: d.check([ONE], 1000), lambda d: d.read([ONE])):
