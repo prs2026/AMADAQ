@@ -28,9 +28,15 @@ Below, AI n is any free 9205 input. For `diff`, AI n+8 is its pair (AI 3 and AI 
 
 ## Thermocouples
 
-Use an amplifier board. Ours output 5 mV/°C with 1.25 V at 0 °C and include cold-junction compensation, like the [AD8495](https://www.analog.com/en/products/ad8495.html).
+Use an [amplifier board](#with-an-amplifier-board), or [connect directly to the NI 9205](#direct-to-the-ni-9205). The NI 9220 always needs an amplifier.
 
 > **Our white/red type K extension wire: white is −, red is +**, the reverse of US colors. See [polarity](sensor-basics.md#thermocouple-polarity).
+
+Verify either method with the [ice water check](sensor-basics.md#ice-water-check).
+
+### With an amplifier board
+
+Our boards output 5 mV/°C with 1.25 V at 0 °C and include cold-junction compensation, like the [AD8495](https://www.analog.com/en/products/ad8495.html).
 
 | From | NI 9205 | NI 9220 |
 |---|---|---|
@@ -43,7 +49,37 @@ Use an amplifier board. Ours output 5 mV/°C with 1.25 V at 0 °C and include co
 | NI 9205 | `linear` | `rse` | `10` | `°C` | `200` | `-250` |
 | NI 9220 | `linear` | `diff` | `10` | `°C` | `200` | `-250` |
 
-Verify with the [ice water check](sensor-basics.md#ice-water-check). Add the correction to the existing offset: if it reads −1 °C, change `-250` to `-249`.
+Add any correction to the existing offset: if it reads −1 °C, change `-250` to `-249`.
+
+### Direct to the NI 9205
+
+Uses the ±0.2 V range. No amplifier, but noisier and less accurate.
+
+| From | To |
+|---|---|
+| Thermocouple + | AI n |
+| Thermocouple − | AI n+8 |
+| AI n+8 | COM through 1 MΩ. If the junction touches grounded metal, connect that metal to COM instead |
+
+Cold-junction compensation: mount a [thermistor](#thermistors) against the 9205's terminals, wired to another 9205 input, and cover both with foam or tape.
+
+| Sensor | Mode | Range | Terminals |
+|---|---|---|---|
+| `type K` or `type T` | `diff` | `0.2` | The thermistor's channel, at the same sample rate |
+
+Selecting the sensor sets the range to `0.05`. Change it to `0.2`, the 9205's lowest range.
+
+| NI 9205 at ±0.2 V | Voltage | Type K equivalent |
+|---|---|---|
+| Resolution | 6.6 µV | 0.16 °C |
+| Noise, RMS | 15 µV | 0.4 °C |
+| Offset error | about 60 µV | 1.5 °C |
+| Offset drift, per °C of module temperature | 32 µV | 0.8 °C |
+
+- Cold-junction error adds to these.
+- Let the module warm up, then correct the offset with the ice water check. Repeat it if the module's temperature changes.
+- Use a moving average of at least 100 ms to reduce noise and 60 Hz pickup.
+- Figures are from the [NI 9205 specifications](https://www.ni.com/docs/en-US/bundle/ni-9205-specs/page/specs.html), converted at 41 µV/°C.
 
 ## Thermistors
 
