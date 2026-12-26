@@ -107,7 +107,7 @@ class Recording(Base):
         first, second = info["segments"]
         self.assertEqual(second["first_scan"], info["gaps"][0]["after_scan"])
         away = (datetime.fromisoformat(second["started"]) - datetime.fromisoformat(first["started"])).total_seconds()
-        self.assertGreater(away - second["first_scan"] / 1000, 1.8)
+        self.assertGreater(away - second["first_scan"] / 1000, session.RETRY_SECONDS * 0.9)
         out, rows = files.to_csv(jobs[0].base)
         self.assertEqual(rows, len(data))
         with open(out, newline="") as f:
@@ -279,6 +279,7 @@ class Backends(Base):
     def test_cdaq(self):
         ni = FakeNi()
         with mock.patch.dict(sys.modules, ni.modules), mock.patch.object(session, "RETRY_SECONDS", 0.2), \
+                mock.patch.object(CDaq, "_answers", return_value=True), \
                 self.assertLogs("amadaq"):
             rows, notes = CDaq.find()  # reserves by itself, so NI MAX isn't needed
             self.assertEqual(([r.name for r in rows], notes, ni.reserved), (["c", "cMod1", "cMod2"], [], True))

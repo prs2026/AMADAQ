@@ -11,7 +11,7 @@ from . import files
 from .devices import DeviceError, Input, device_for
 
 log = logging.getLogger("amadaq")
-RETRY_SECONDS = 2
+RETRY_SECONDS = 1
 
 
 def make_jobs(entries, rate, volts=10.0, find=device_for):
@@ -83,6 +83,7 @@ class Job:
             self.rate = self.device.check(self.inputs, self.rate)
             counts = self.device.volts_per_count(self.inputs)
             self.live = Live(self.entries, self.rate, counts)
+            said = None
             while not stop.is_set():
                 self.fresh = True
                 try:
@@ -92,7 +93,9 @@ class Job:
                 except Exception as e:
                     if self.started is None:  # it never worked, so retrying would only hide the reason
                         raise
-                    log.error("%s: interrupted: %s", self.device.name, e)
+                    if not self.fresh or str(e) != said:  # don't fill the log while a cable is out
+                        log.error("%s: interrupted: %s", self.device.name, e)
+                    said = str(e)
                     if self.recording and not self.fresh:
                         self.recording.gap(str(e))
                     self.status = f"Interrupted, trying again: {str(e).splitlines()[0]}"

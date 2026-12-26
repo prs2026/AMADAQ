@@ -19,7 +19,29 @@ The commands use `cDAQ9189-1D391D8`, with the NI 9375 in slot 3, the NI 9220 in 
 
 The two rates started 0.01 s apart in one recording and 1 s apart in another. Their start times in the `.json` files are correct either way.
 
-Still to do: steps 4 and 6 to 12.
+### The user's tests, and reconnection times
+
+A 13-minute recording of 2 channels at 1,000/s had two gaps, both caused on purpose. No unexpected link losses in Windows' log from 15:25 to 16:09.
+
+| Cause | Link away | Back after the link returned | Why |
+|---|---|---|---|
+| Cable out | 8 s | 20 s | NI's reserve call was made while the cable was out, and hung for 13 s. Then a second one took 9 s |
+| Link lost twice 19 s apart, as when the chassis restarts | 22 s in all | 30 s | The same: hung for 21 s, then 9 s |
+
+**Changed after that:** the app first checks that the chassis answers on port 3580 (it does within 14 ms), and only then calls NI. While it's away, the app checks about once a second.
+
+Measured with the new version, switching the laptop's port off for about 8 s:
+
+| Part | Time |
+|---|---|
+| Port on until the chassis can be reached | 18 s. Windows needs about 3 s for the link; the rest is probably it choosing an address, because the port has no fixed one |
+| NI reserving the chassis and the recording starting | 13 s |
+
+- **Not measured:** the new version with a real cable pull.
+- **Reserving can't be skipped.** Without it, NI hung for 15 s and then failed with -88708, and the chassis needed over a minute to settle.
+- **After a failed attempt** the chassis may accept a reservation but show no modules for a while. Waiting a minute and trying again fixed it.
+
+Still to do: step 4 results, and 30 minutes each on the charger and on battery (step 12).
 
 ## Without the window
 

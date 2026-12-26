@@ -1,7 +1,6 @@
 """What the cDAQ backend does when the chassis is slow to appear, loses its reservation, or is in use."""
 import sys
 import threading
-import time
 import types
 import unittest
 from unittest import mock
@@ -60,8 +59,9 @@ class Chassis(FakeNi):
 class Limits(Base):
     def setUp(self):
         super().setUp()
-        self.ni = Chassis()
+        self.ni, self.answering = Chassis(), True
         for p in (mock.patch.dict(sys.modules, self.ni.modules), mock.patch.dict(CDaq._reserved, clear=True),
+                  mock.patch.object(CDaq, "_answers", side_effect=lambda c: self.answering),
                   mock.patch.object(session, "RETRY_SECONDS", 0.1)):
             p.start()
             self.addCleanup(p.stop)
@@ -86,6 +86,15 @@ class Limits(Base):
         self.ni.reserved = True
         self.record(CDaq())
         self.assertEqual(self.ni.reserves, 0)
+
+    def test_leaves_ni_alone_while_the_chassis_is_away(self):
+        self.ni.listed, self.answering = [], False
+        self.assertIn("isn't answering", CDaq.find()[1][0])
+        for listed in ([], ["cMod1"]):
+            self.ni.listed = listed
+            with self.assertRaisesRegex(DeviceError, "c isn't answering"):
+                self.record(CDaq())
+        self.assertEqual((self.ni.reserves, self.ni.starts), (0, 0))
 
     def test_does_not_retry_forever(self):
         self.ni.start_errors = [-201390, -201390, -201390]
@@ -128,7 +137,6 @@ class Limits(Base):
     def test_two_recordings_reserve_once(self):
         """A recording that lost its link before the other one reserved doesn't reserve again."""
         one, two = CDaq(), CDaq()
-        one._failed = two._failed = time.perf_counter()
         with self.assertLogs("amadaq"):
             self.record(one)
             self.record(two, inputs=(TWO,))

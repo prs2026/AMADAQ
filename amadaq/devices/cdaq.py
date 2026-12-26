@@ -1,6 +1,7 @@
 """NI cDAQ through NI-DAQmx. The only file that uses NI's software, and only when a cDAQ is needed."""
 import logging
 import re
+import socket
 import threading
 import time
 
@@ -12,8 +13,9 @@ log = logging.getLogger("amadaq")
 READ_TIMEOUT = 5.0  # seconds without data before the recording is restarted
 # NI error codes, named in nidaqmx/error_codes.py
 # NETWORK_DEVICE_NOT_RESERVED_BY_HOST, NETWORK_STATUS_CONNECTION_LOST, RETRIEVING_NETWORK_DEVICE_PROPERTIES
-LOST = (-201388, -201390, -201401)
-HELD = -201420  # NETWORK_DEVICE_RESERVED_BY_ANOTHER_HOST
+# and "device cannot be accessed"
+LOST = (-201388, -201390, -201401, -201003)
+SERVICE_PORT = 3580  # NI's service locator, needed for normal use
 BUSY = (-50103, -200022)  # PAL_RESOURCE_RESERVED, RESOURCE_ALREADY_RESERVED
 
 
@@ -43,6 +45,9 @@ class CDaq(Device):
         notes = []
         for d in devices:
             if _get(d, "tcpip_ethernet_ip") and not cls._modules(d):
+                if not cls._answers(d):
+                    notes.append(f"{d.name} isn't answering. Check its power and cable.")
+                    continue
                 try:
                     cls._reserve(d)
                 except Exception as e:
@@ -92,12 +97,18 @@ class CDaq(Device):
         from nidaqmx.system import Device as NiDevice
         return NiDevice.add_network_device(address, attempt_reservation=reserve).name
 
+    @staticmethod
+    def _answers(chassis):
+        """Whether an Ethernet chassis is reachable. NI's own calls hang for 13 to 21 s when it isn't."""
+        try:
+            socket.create_connection((chassis.tcpip_ethernet_ip, SERVICE_PORT), 1).close()
+            return True
+        except OSError:
+            return False
+
     @classmethod
     def _prepare(cls, inputs, failed=None):
-        """Reserve the chassis if a module we need is missing, or if it hasn't been reserved since `failed`.
-
-        After a lost connection NI may still list the modules although the reservation is gone.
-        """
+        """Check the chassis answers. Reserve it if a module we need is missing, or if not reserved since `failed`."""
         from nidaqmx.system import System
         needed = {}
         for i in inputs:
@@ -106,24 +117,22 @@ class CDaq(Device):
         with cls._lock:
             devices = {d.name: d for d in System.local().devices}
             for name, modules in needed.items():
-                missing = modules - set(devices)
-                if not missing and (failed is None or cls._reserved.get(name, failed) > failed):
-                    continue
-                chassis = devices.get(name)
+                missing, chassis = modules - set(devices), devices.get(name)
                 if chassis is None or not _get(chassis, "tcpip_ethernet_ip"):
                     if not missing:  # a USB chassis is never reserved
                         continue
                     raise DeviceError(f"{', '.join(sorted(missing))} was not found. "
                                       "Check its power and cable, then refresh Discovery.")
-                try:
-                    cls._reserve(chassis, modules, 15 if failed is None else 3)
-                except Exception as e:
-                    if missing or getattr(e, "error_code", None) == HELD:
-                        raise
-                    log.warning("Could not reserve %s again, trying without: %s", name, e)
+                if not cls._answers(chassis):
+                    raise DeviceError(f"{name} isn't answering. Check its power and cable.")
+                if missing or (failed is not None and cls._reserved.get(name, failed) <= failed):
+                    cls._reserve(chassis, modules)
 
     def _attempt(self, inputs, work):
-        """Run work(). If the chassis turns out not to be reserved before any data came, reserve it and try again."""
+        """Run work(). After any failure the chassis is reserved again first.
+
+        Trying without is slower: after a lost link NI hangs for 15 s before it fails (measured 2026-12-25).
+        """
         for last in (False, True):
             self._prepare(inputs, self._failed)
             self._alive = began = time.perf_counter()
@@ -136,7 +145,7 @@ class CDaq(Device):
                                       f"different rates were asked for. ({e})") from e
                 if last or code not in LOST or self._alive != began:
                     raise
-                log.warning("Reserving again after: %s", e)
+                log.warning("Reserving again after NI error %s", code)
 
     # recording -----------------------------------------------------------------
     @staticmethod
