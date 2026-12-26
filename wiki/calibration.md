@@ -1,26 +1,21 @@
 # Calibration
 
-AMADAQ turns volts into units with a straight line: **value = volts × Scale + Offset**.
+For `linear` sensors, AMADAQ computes **value = volts × Scale + Offset**. The Calibrate tab fits both from captured points. For thermocouples, use the [ice water check](sensor-basics.md#ice-water-check).
 
-The Calibrate tab works out both numbers from points you capture. It only works for sensors set to `linear`. For thermocouples, use the [ice water check](thermocouples.md#check-it-in-ice-water).
+## Procedure
 
-## Steps
+1. On the Configure tab, set the channel to `linear` with its units and range. Click **Update Mapping**, then **Apply to Monitor**.
+2. Warm up the sensor for 10 minutes at the excitation voltage used in the test.
+3. On the Calibrate tab, select the channel.
+4. Apply a known input, let it settle, enter its value and click **Capture**.
+5. Capture at least 5 points from zero to the maximum expected value, then repeat some on the way down to check hysteresis.
+6. Check the fit, then complete the calibration.
+7. Record the date and reference instrument.
 
-1. On the Configure tab, set the channel's sensor to `linear`, with its units and range. Click **Update Mapping**, then **Apply to Monitor**.
-2. Leave the sensor powered for 10 minutes. Use the same supply voltage as in the test.
-3. On the Calibrate tab, choose the channel.
-4. Apply a known value, wait for it to settle, type it in, and click **Capture**.
-5. Capture at least 5 points from zero up to the highest value you'll use. Repeat a few on the way down.
-6. Check that the points sit on the line, then complete the calibration.
-7. Write the date and the reference you used in the [channel map](channel-map.md).
+Recalibrate if the sensor, excitation or DAQ channel changes, or if the zero shifts.
 
 ## Pressure
 
-- We plan to use a hydrostatic setup. Bleed out all the air first, because trapped air stores a lot of energy.
-- **Absolute sensors:** add the local air pressure, about 14.7 psi, to the gauge reading. Or enter gauge readings if you want AMADAQ to show gauge pressure.
-- **ST3500:** at a steady high pressure, move its supply from 12 to 15 V. If the reading changes, 12 V isn't enough.
-
-## Calibrate again when
-
-- the sensor, its supply or its DAQ channel changes
-- the reading at rest has moved
+- Calibrate hydrostatically if possible. Bleed out all air first: compressed air stores dangerous energy.
+- **Absolute sensors:** add atmospheric pressure (about 14.7 psi) to the reference gauge reading. To display gauge pressure, enter the gauge reading as is.
+- **ST3500:** at a steady high pressure, raise the supply from 12 to 15 V. If the reading changes, 12 V is too low.

@@ -9,10 +9,9 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 REPO = "https://github.com/prs2026/AMADAQ/blob/main/"
 SIDEBAR = (
-    (None, ("README", "before-you-wire", "channel-map")),
-    ("Sensors", ("thermocouples", "thermistors", "pressure-transducers", "load-cells")),
-    ("DAQ hardware", ("daqpad-6016", "cdaq", "scxi")),
-    ("Help", ("calibration", "troubleshooting")),
+    (None, ("README", "before-you-wire")),
+    ("Supported DAQs", ("daqpad-6016", "cdaq", "scxi")),
+    ("Reference", ("sensor-basics", "calibration", "troubleshooting")),
 )
 
 

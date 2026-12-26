@@ -1,33 +1,30 @@
 # Before you wire
 
-## Rules
+1. Power off the sensor supply and the DAQ before changing wiring.
+2. Confirm the sensor's excitation voltage and pinout. If unknown, see [identify an unknown pressure transducer](sensor-basics.md#identify-an-unknown-pressure-transducer).
+3. Stay within the input limits. They apply to both the + and − inputs, relative to DAQ ground:
 
-1. **Switch off** the sensor supply and the DAQ before changing wires.
-2. **Know the supply voltage and pinout** of a powered sensor before connecting it. If you aren't sure, see [identifying an unknown transducer](pressure-transducers.md#identify-an-unknown-transducer).
-3. **Stay within the input limits.** Voltages are measured from the DAQ's ground, including on the − wire:
-
-| DAQ | Largest signal it can read |
-|---|---|
-| DAQPad-6016 | ±10 V. Keep every input within ±11 V of ground |
-| cDAQ NI 9205 and NI 9220 | ±10 V. Keep every input within ±10 V of COM |
-
-4. **Give every signal one path to ground.** A sensor with no ground connection drifts out of range. One grounded in two places picks up noise.
-5. **Never short a bridge sensor's − signal to ground.** It sits at about half the supply voltage. This is the opposite of a thermocouple.
-
-## Is the signal grounded or floating?
-
-| Source | Kind | What to do with the − signal |
+| DAQ | Maximum signal | Maximum input voltage to ground |
 |---|---|---|
-| Thermocouple not touching metal, battery, isolated output | Floating | Connect it to ground: directly on the 6016, or through 1 MΩ on the cDAQ |
-| Sensor or amplifier whose supply − is already tied to the DAQ ground | Grounded | Connect it to the − input only |
-| Bridge with its supply − tied to the DAQ ground | Grounded | Connect it to the − input only |
-| Thermocouple welded or clamped to grounded metal | Grounded | Connect it to the − input only |
+| DAQPad-6016 | ±10 V | ±11 V |
+| cDAQ NI 9205, NI 9220 | ±10 V | ±10 V (to COM) |
 
-## Checklist before a test
+4. Give each signal exactly one ground reference. With none, the input drifts out of range. With two, you get a ground loop.
+5. Never ground the − signal of a bridge. It sits at about half the excitation voltage.
 
-- [ ] Each wire tugged gently, no loose strands
-- [ ] Labels on both ends match the [channel map](channel-map.md)
-- [ ] The right profile is loaded in AMADAQ, and **Apply to Monitor** clicked
-- [ ] Every channel shows a believable value at rest: room temperature, or zero load
-- [ ] Every sensor responds: warm each thermocouple tip, push on each load cell
-- [ ] A short recording made, and its file opened
+## Ground reference
+
+| Source | Type | − signal |
+|---|---|---|
+| Ungrounded thermocouple, battery, isolated output | Floating | Needs a ground reference: see your DAQ's page |
+| Sensor, amplifier or bridge powered from a supply tied to DAQ ground | Grounded | To the − input only |
+| Thermocouple in contact with grounded metal | Grounded | To the − input only |
+
+## Pre-test checklist
+
+- [ ] Terminations tug-tested, no loose strands
+- [ ] Both cable ends labeled to match the AMADAQ channel labels
+- [ ] Correct profile loaded and **Apply to Monitor** clicked
+- [ ] Every channel plausible at ambient or zero load
+- [ ] Every sensor responds to a stimulus
+- [ ] Short test recording made and opened

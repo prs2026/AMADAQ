@@ -76,7 +76,7 @@ If the connection drops, the app keeps trying to reconnect. The recording contin
 | `daqpad6016/` | Our USB driver for the DAQPad-6016 |
 | `scxi_digitizer/` | Preparation for the custom SCXI card |
 | `python/` | The earlier cDAQ window |
-| `wiki/` | [How to wire each sensor](wiki/README.md), channel map, calibration and troubleshooting |
+| `wiki/` | [How to connect each sensor to each DAQ](wiki/README.md), calibration and troubleshooting |
 | `docs/` | [Merge plan](docs/merge-plan.md), [6016 driver plan](docs/driver-plan.md) |
 
 ## Tests
