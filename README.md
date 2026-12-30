@@ -48,12 +48,13 @@ On the Configure tab, select a channel and set its **Sensor** to `type K` or `ty
 
 - **A number in °C:** simple, but any error in it goes straight into the reading.
 - **A channel that measures it:** better, because it follows changes. It must be switched on, on the same kind of device and at the same rate. It can be a `10k thermistor` or any channel scaled to °C.
+- **`built-in`, on an NI 9214:** best, because the module measures its own terminals. It also allows types J, E, N, R, S and B. Set a low rate, see [the wiki](wiki/cdaq.md#ni-9214-thermocouple-module). Not yet tested on a real module.
 
 Click **Update Mapping**, then **Apply to Monitor**.
 
 `10k thermistor` expects +5 V, then a 10 kΩ resistor, then the input, then the thermistor to ground. It assumes 10 kΩ at 25 °C and a beta of 3950.
 
-Recordings still hold the raw volts. The CSV has both volts and temperatures, with `nan` where the voltage is outside the sensor's range. An unplugged thermocouple can still show a believable temperature.
+Recordings still hold the raw volts (°C with `built-in`). The CSV has both raw values and temperatures, with `nan` where the voltage is outside the sensor's range. Except with `built-in`, an unplugged thermocouple can still show a believable temperature.
 
 ## Recordings
 

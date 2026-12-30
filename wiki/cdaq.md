@@ -10,6 +10,8 @@ For high-rate tests. Requires NI-DAQmx: see [Set up on a new computer](../README
 | 4 | NI 9220 | 16 differential, simultaneous | ±10 V | `diff` |
 | 5 | NI 9205 | 32 single-ended or 16 differential | ±0.2 to ±10 V | `rse`, `nrse`, `diff` |
 
+An [NI 9214](#ni-9214-thermocouple-module) thermocouple module is also supported in any free slot.
+
 `Mod4` and `Mod5` in a channel name are slot numbers. `auto` selects `rse` on the 9205 and `diff` on the 9220.
 
 | NI 9205 mode | + input | − input |
@@ -28,11 +30,43 @@ Below, AI n is any free 9205 input. For `diff`, AI n+8 is its pair (AI 3 and AI 
 
 ## Thermocouples
 
-Use an [amplifier board](#with-an-amplifier-board), or [connect directly to the NI 9205](#direct-to-the-ni-9205). The NI 9220 always needs an amplifier.
+Use an [NI 9214](#ni-9214-thermocouple-module) if you have one. Otherwise use an [amplifier board](#with-an-amplifier-board), or [connect directly to the NI 9205](#direct-to-the-ni-9205). The NI 9220 always needs an amplifier.
 
 > **Our white/red type K extension wire: white is −, red is +**, the reverse of US colors. See [polarity](sensor-basics.md#thermocouple-polarity).
 
 Verify either method with the [ice water check](sensor-basics.md#ice-water-check).
+
+### NI 9214 thermocouple module
+
+16 thermocouples, types J, K, T, E, N, R, S and B. Slow, but the most accurate option. The TB-9214 terminal block measures its own temperature, so no separate cold-junction sensor is needed.
+
+| From | To |
+|---|---|
+| Thermocouple + | TC+ |
+| Thermocouple − | TC− |
+| COM | Leave open. If the junctions touch metal at different potentials, connect COM to that metal |
+
+| Sensor | Terminals | Rate |
+|---|---|---|
+| The thermocouple's type | `built-in` | From the table below, the same for all channels on the module |
+
+AMADAQ selects high-resolution mode when the rate allows it, and high-speed mode above that:
+
+| Channels in use | High resolution, up to | High speed, up to |
+|---|---|---|
+| 1 | 3.8 scans/s | 100 scans/s |
+| 4 | 2.4 scans/s | 100 scans/s |
+| 8 | 1.6 scans/s | 100 scans/s |
+| 16 | 0.96 scans/s | 68 scans/s |
+| **Typical type K error at 0 °C** | **0.36 °C** | **0.86 °C** |
+
+- Not yet tested on a real module. Do the [ice water check](sensor-basics.md#ice-water-check) before relying on it.
+- **Set the rate.** The default of 1000 is refused.
+- An open thermocouple shows "out of range". So does type B below 250 °C.
+- Mode and Range are ignored. The recording and CSV contain °C instead of volts (`_raw_C` columns).
+- Keep the terminals facing forward or up, fit the foam pad, and keep heat and drafts away from the block.
+- Wire: 30–20 AWG, 5 mm of bare wire. Common-mode limit: ±1.2 V from COM.
+- Source: [NI 9214 specifications](https://www.ni.com/docs/en-US/bundle/ni-9214-specs/page/specs.html). Errors exclude the thermocouple's own tolerance.
 
 ### With an amplifier board
 

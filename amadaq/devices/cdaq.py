@@ -7,6 +7,7 @@ import time
 
 import numpy as np
 
+from ..files import LIMITS
 from .base import Device, DeviceError, Found
 
 log = logging.getLogger("amadaq")
@@ -18,6 +19,12 @@ LOST = (-201388, -201390, -201401, -201003, -88708)
 SERVICE_PORT = 3580  # NI's service locator, needed for normal use
 BUSY = (-50103, -200022)  # PAL_RESOURCE_RESERVED, RESOURCE_ALREADY_RESERVED
 
+# NI 9214, from its specifications. It converts one channel at a time, plus one to zero itself on every scan and
+# three terminal temperatures. Asking for more can repeat old samples without an error, so the rate is checked here.
+SLOW = "NI 9214"
+SLOW_RANGE, SLOW_MOST = 0.078125, 100.0  # volts, and scans per second however few the channels
+CONVERSION = {"HIGH_RESOLUTION": 0.052, "HIGH_SPEED": 735e-6}  # seconds per channel, most accurate first
+
 
 def _get(thing, name, default=""):
     try:
@@ -28,6 +35,7 @@ def _get(thing, name, default=""):
 
 class CDaq(Device):
     label, name = "NI cDAQ", "NI cDAQ"
+    thermocouple_modules = True
     _lock = threading.RLock()  # recordings at different rates share one chassis
     _reserved = {}  # chassis name: when it was last reserved
 
@@ -153,10 +161,57 @@ class CDaq(Device):
 
     # recording -----------------------------------------------------------------
     @staticmethod
-    def _add_channels(task, inputs):
+    def _slow(inputs):
+        """The inputs on each NI 9214, by module name."""
+        from nidaqmx.system import Device as NiDevice
+        modules = {}
+        for i in inputs:
+            modules.setdefault(i.channel.split("/")[0], []).append(i)
+        return {m: own for m, own in modules.items() if _get(NiDevice(m), "product_type") == SLOW}
+
+    @staticmethod
+    def _most(own, speed):
+        """The most scans per second for these inputs of one NI 9214."""
+        conversions = len(own) + 1 + (3 if any(i.thermocouple for i in own) else 0)
+        return min(SLOW_MOST, 1 / (CONVERSION[speed] * conversions))
+
+    @classmethod
+    def _set_speeds(cls, task, inputs, rate):
+        """Use the most accurate speed that keeps up with the rate. Returns {module: speed}."""
+        speeds = {}
+        for module, own in cls._slow(inputs).items():
+            # 0.1 % spare, because a recording asks for the rate that NI rounded in check()
+            speeds[module] = next((s for s in CONVERSION if rate <= cls._most(own, s) * 1.001), None)
+            if speeds[module] is None:
+                raise DeviceError(
+                    f"{module} ({SLOW}) can do at most {int(cls._most(own, 'HIGH_SPEED') * 10) / 10:g} scans per "
+                    f"second with {len(own)} channel(s), but {rate:g} was asked for. Set a lower Rate on its channels.")
+        if speeds:
+            from nidaqmx.constants import ADCTimingMode, AutoZeroType
+            for i, channel in zip(inputs, task.ai_channels):
+                speed = speeds.get(i.channel.split("/")[0])
+                if speed:
+                    channel.ai_adc_timing_mode = ADCTimingMode[speed]
+                    channel.ai_auto_zero_mode = AutoZeroType.EVERY_SAMPLE  # its accuracy figures assume this
+        return speeds
+
+    @classmethod
+    def _add_channels(cls, task, inputs):
         from nidaqmx.constants import TerminalConfiguration as T
         from nidaqmx.system import PhysicalChannel
+        slow = cls._slow(inputs)
         for i in inputs:
+            on_slow = i.channel.split("/")[0] in slow
+            if i.thermocouple:
+                if not on_slow:
+                    raise DeviceError(f"{i.channel} can't use built-in terminal temperature. That needs an {SLOW}.")
+                from nidaqmx.constants import CJCSource, TemperatureUnits, ThermocoupleType
+                low, high = LIMITS[i.thermocouple]
+                channel = task.ai_channels.add_ai_thrmcpl_chan(
+                    i.channel, min_val=low, max_val=high, units=TemperatureUnits.DEG_C,
+                    thermocouple_type=ThermocoupleType[i.thermocouple], cjc_source=CJCSource.BUILT_IN)
+                channel.ai_open_thrmcpl_detect_enable = True  # a broken one then reads out of range
+                continue
             can = list(_get(PhysicalChannel(i.channel), "ai_term_cfgs", []))
             if i.mode == "auto":  # single-ended where possible (NI 9205), else differential (NI 9220)
                 mode = T.RSE if T.RSE in can else T.DIFF if T.DIFF in can else T.DEFAULT
@@ -165,7 +220,8 @@ class CDaq(Device):
                 if can and mode not in can:
                     names = ", ".join(c.name.lower() for c in can)
                     raise DeviceError(f"{i.channel} can't use mode {i.mode}. It has: {names}.")
-            task.ai_channels.add_ai_voltage_chan(i.channel, min_val=-i.range, max_val=i.range, terminal_config=mode)
+            volts = min(i.range, SLOW_RANGE) if on_slow else i.range  # an NI 9214 has only one range
+            task.ai_channels.add_ai_voltage_chan(i.channel, min_val=-volts, max_val=volts, terminal_config=mode)
 
     @staticmethod
     def _clock(task, rate, scans=None):
@@ -182,6 +238,8 @@ class CDaq(Device):
         import nidaqmx
         with nidaqmx.Task() as task:
             self._add_channels(task, inputs)
+            for module, speed in self._set_speeds(task, inputs, rate).items():
+                log.info("%s: %s mode at %g scans per second", module, speed.lower().replace("_", " "), rate)
             return self._clock(task, rate)
 
     def record(self, inputs, rate, write, stop):
@@ -193,6 +251,7 @@ class CDaq(Device):
         count = max(1, round(rate / 10))
         with nidaqmx.Task() as task:
             self._add_channels(task, inputs)
+            self._set_speeds(task, inputs, rate)
             self._clock(task, rate)
             reader = AnalogMultiChannelReader(task.in_stream)
             data = np.zeros((len(inputs), count))
@@ -208,8 +267,11 @@ class CDaq(Device):
 
     def _read(self, inputs, scans):
         import nidaqmx
+        rate = min([1000.0] + [self._most(own, "HIGH_SPEED") for own in self._slow(inputs).values()])
+        scans = max(2, min(scans, round(rate / 5)))  # a fifth of a second is enough on a slow module
         with nidaqmx.Task() as task:
             self._add_channels(task, inputs)
-            self._clock(task, 1000, scans)
+            self._set_speeds(task, inputs, rate)
+            self._clock(task, rate, scans)
             data = np.array(task.read(scans, timeout=READ_TIMEOUT)).reshape(len(inputs), -1)
         return [float(v) for v in data.mean(axis=1)]

@@ -15,8 +15,19 @@ import numpy as np
 from scxi_digitizer import thermocouple
 
 MODES = ("auto", "rse", "nrse", "diff")
-THERMOCOUPLES = {"type K": "K", "type T": "T"}
+OWN_CURVES = {"type K": "K", "type T": "T"}  # converted here, from volts
+THERMOCOUPLES = {**OWN_CURVES, **{f"type {t}": t for t in "JENRSB"}}
+BUILT_IN = "built-in"  # as terminal temperature: the module measures it and NI-DAQmx converts to degrees C
+# Lowest and highest degrees C that NI-DAQmx converts, from its manual's Thermocouples page
+LIMITS = {"J": (-210, 1200), "K": (-200, 1372), "N": (-200, 1300), "R": (-50, 1768), "S": (-50, 1768),
+          "T": (-200, 400), "B": (250, 1820), "E": (-200, 1000)}
 SENSORS = ("linear", *THERMOCOUPLES, "10k thermistor")  # linear: only scale and offset
+
+
+def built_in(entry):
+    """The thermocouple type if the module itself returns degrees C for this channel, else an empty string."""
+    kind = THERMOCOUPLES.get(entry.get("sensor"), "")
+    return kind if entry.get("terminals") == BUILT_IN else ""
 
 
 class RecordingError(Exception):
@@ -112,7 +123,10 @@ class MovingAverage:
 
 
 class Convert:
-    """Volts to measured values, one column per channel. Scale and offset come last, after a sensor's own curve."""
+    """Volts to measured values, one column per channel. Scale and offset come last, after a sensor's own curve.
+
+    Channels with built-in compensation arrive in degrees C. An open thermocouple reads past its type's limits.
+    """
 
     def __init__(self, entries):
         self.scale = np.array([e.get("scale", 1.0) for e in entries])
@@ -121,8 +135,9 @@ class Convert:
         names = [e["channel"] for e in entries]
         self.thermistors = [i for i, k in enumerate(kinds) if k == "10k thermistor"]
         self.thermocouples = []  # (column, type, terminal temperature or None, column that measures it or None)
+        self.celsius = [(i, *LIMITS[built_in(e)]) for i, e in enumerate(entries) if built_in(e)]
         for i, k in enumerate(kinds):
-            if k in THERMOCOUPLES:
+            if k in THERMOCOUPLES and not built_in(entries[i]):
                 at = entries[i]["terminals"]
                 fixed = not isinstance(at, str)
                 self.thermocouples.append((i, THERMOCOUPLES[k], at if fixed else None,
@@ -130,6 +145,8 @@ class Convert:
 
     def __call__(self, volts):
         out = volts * self.scale + self.offset
+        for i, low, high in self.celsius:
+            out[(volts[:, i] < low) | (volts[:, i] > high), i] = np.nan
         for i in self.thermistors:
             out[:, i] = thermocouple.thermistor_celsius(volts[:, i]) * self.scale[i] + self.offset[i]
         for i, kind, fixed, column in self.thermocouples:  # last, because they may need another channel's result
@@ -143,7 +160,7 @@ def check_terminals(entries):
     by_name = {e["channel"]: e for e in entries}
     for e in entries:
         at = e.get("terminals")
-        if e.get("sensor") in THERMOCOUPLES and isinstance(at, str):
+        if e.get("sensor") in THERMOCOUPLES and isinstance(at, str) and not built_in(e):
             if at not in by_name:
                 raise ValueError(f"{e['label']} takes its terminal temperature from {at}, which must be switched on "
                                  "in the profile, on the same kind of device and at the same rate.")
@@ -179,7 +196,7 @@ def to_csv(base, out=None):
     out = Path(out or part(base, ".csv"))
     with open(out, "x", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
-        w.writerow(["timestamp", "time_seconds"] + [f"{e['channel']}_raw_V" for e in entries]
+        w.writerow(["timestamp", "time_seconds"] + [f"{e['channel']}_raw_{'C' if built_in(e) else 'V'}" for e in entries]
                    + [f"{e.get('label') or e['channel']}_adjusted" for e in entries])
         for k, (first, started) in enumerate(segments):
             last = min(len(data), segments[k + 1][0] if k + 1 < len(segments) else len(data))
@@ -198,7 +215,8 @@ def to_csv(base, out=None):
 def new_entry(channel):
     """rate and range None mean: use the values on the Configure tab.
 
-    terminals is the temperature where a thermocouple meets the device: a number in C, or the channel measuring it.
+    terminals is the temperature where a thermocouple meets the device: a number in C, the channel measuring it,
+    or BUILT_IN if the module measures it.
     Channels with the same graph name share a graph.
     """
     return {"channel": channel, "label": channel, "scale": 1.0, "offset": 0.0, "units": "V", "enabled": True,
@@ -236,7 +254,9 @@ def check_entry(raw):
         e["terminals"], good = at, bool(at) and at != e["channel"]
     if e["sensor"] in THERMOCOUPLES and not good:
         raise ValueError(f"The terminal temperature for {e['channel']} must be -40 to 125 \u00b0C, "
-                         "or the name of another channel that measures it.")
+                         "the name of another channel that measures it, or built-in.")
+    if e["sensor"] in THERMOCOUPLES and e["sensor"] not in OWN_CURVES and not built_in(e):
+        raise ValueError(f"{e['channel']}: {e['sensor']} only works with Terminals set to built-in, on an NI 9214.")
     e["graph"] = str(raw.get("graph", "")).strip()
     e["label"] = str(raw.get("label", e["channel"])).strip() or e["channel"]
     e["units"] = str(raw.get("units", "")).strip()

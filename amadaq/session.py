@@ -19,6 +19,8 @@ def make_jobs(entries, rate, volts=10.0, find=device_for):
     groups, module_rates = {}, {}
     for e in entries:
         device = find(e["channel"])
+        if files.built_in(e) and not device.thermocouple_modules:
+            raise DeviceError(f"{e['channel']} can't use built-in terminal temperature. That needs an NI 9214.")
         r = e.get("rate") or rate
         module = e["channel"].split("/")[0]
         if module_rates.setdefault(module, r) != r:
@@ -78,7 +80,8 @@ class Live:
 class Job:
     def __init__(self, device, entries, rate, volts=10.0):
         self.device, self.entries, self.rate = device, [dict(e) for e in entries], rate
-        self.inputs = [Input(e["channel"], e.get("range") or volts, e.get("mode", "auto")) for e in entries]
+        self.inputs = [Input(e["channel"], e.get("range") or volts, e.get("mode", "auto"),
+                             files.built_in(e)) for e in entries]
         self.save, self.started = True, None  # save False: only watch, write nothing
         self.status, self.error, self.recording, self.live, self.base = "Starting", None, None, None, None
 

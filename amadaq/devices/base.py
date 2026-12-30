@@ -11,6 +11,7 @@ class Input:
     channel: str
     range: float = 10.0  # plus or minus volts
     mode: str = "auto"
+    thermocouple: str = ""  # K, for example: the module measures its own terminals and returns degrees C
 
 
 @dataclass
@@ -28,6 +29,7 @@ class Found:
 class Device:
     name = ""
     sample_type = "<f4"  # how one sample is stored on disk
+    thermocouple_modules = False  # whether Input.thermocouple can be used
 
     def volts_per_count(self, inputs):
         return [1.0] * len(inputs)

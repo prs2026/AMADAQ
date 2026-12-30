@@ -355,7 +355,7 @@ class App:
         self.profile_graph_combo = ttk.Combobox(editor, textvariable=self.profile_graph_var, width=16)
         for column, span, text, widget in (
             (1, 1, "Sensor", sensor),
-            (2, 2, "Terminals: \u00b0C or channel", self.profile_terminals_combo),
+            (2, 2, "Terminals: \u00b0C, channel or built-in", self.profile_terminals_combo),
             (4, 2, "Graph (blank = main)", self.profile_graph_combo),
         ):
             ttk.Label(editor, text=text).grid(row=4, column=column, columnspan=span, padx=3, pady=(6, 0))
@@ -575,7 +575,8 @@ class App:
         self.profile_terminals_var.set(at if isinstance(at, str) else f"{at:g}")
         self.profile_graph_var.set(entry["graph"])
         others = [e for e in self.profile_entries.values() if e is not entry]
-        self.profile_terminals_combo["values"] = [
+        own = [files.BUILT_IN] if device_for(selected[0]).thermocouple_modules else []
+        self.profile_terminals_combo["values"] = own + [
             e["channel"] for e in others if e["sensor"] == "10k thermistor" or e["units"] in ("\u00b0C", "C", "degC")]
         self.profile_graph_combo["values"] = sorted({e["graph"] for e in self.profile_entries.values()} - {""})
 
@@ -588,10 +589,14 @@ class App:
                              (self.profile_range_entry, "0.05" if sensor in files.THERMOCOUPLES else "")):
             widget.delete(0, tk.END)
             widget.insert(0, text)
-        if not self.profile_terminals_var.get().strip():
+        at = self.profile_terminals_var.get().strip()
+        if sensor in files.THERMOCOUPLES and sensor not in files.OWN_CURVES:
+            self.profile_terminals_var.set(files.BUILT_IN)
+        elif not at:
             self.profile_terminals_var.set("25")
         self.profile_status_var.set("Scale, offset, units and range were reset for this sensor. " + (
-            "Enter the temperature at the terminals, or the channel that measures it, then Update Mapping."
+            "Enter the temperature at the terminals, the channel that measures it, or built-in "
+            "on an NI 9214, then Update Mapping."
             if sensor in files.THERMOCOUPLES else "Check them, then Update Mapping."))
 
     def update_profile_entry(self):
@@ -709,7 +714,9 @@ class App:
         channel = self.calibration_channel_var.get()
         if not channel or self.notebook.select() != str(self.calibration_tab):
             return
-        if self.running:
+        if files.built_in(self.profile_entries.get(channel, {})):
+            self._show_raw(channel, None, "This channel already reads \u00b0C, so there is no voltage to calibrate.")
+        elif self.running:
             value = self._live_volts(channel)
             self._show_raw(channel, value, None if value is not None else "This channel isn't being recorded.")
         else:

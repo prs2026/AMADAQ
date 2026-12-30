@@ -161,6 +161,26 @@ class Window(unittest.TestCase):
         self.assertEqual((a.running, self.dialogs[-1][0]), (False, "Could not start"))
         a.close()
 
+    def test_built_in_terminals(self):
+        a, channel = self.app, "cDAQ1Mod6/ai0"
+        self.choose(0)
+        a.profile_entries[channel] = files.new_entry(channel)
+        a._refresh_profile_tree()
+        for name, offered in (("Sim/ai0", False), (channel, True)):
+            a.profile_tree.selection_set(name)
+            self.root.update()
+            self.assertEqual("built-in" in a.profile_terminals_combo["values"], offered)
+        a.profile_sensor_var.set("type N")  # only the module can convert it
+        a._sensor_chosen()
+        a.update_profile_entry()
+        e = a.profile_entries[channel]
+        self.assertEqual((e["sensor"], e["terminals"], e["units"], self.dialogs), ("type N", "built-in", "\u00b0C", []))
+        a.calibration_channel_var.set(channel)
+        a.notebook.select(a.calibration_tab)
+        a._update_calibration_readout()
+        self.assertIn("already reads", a.calibration_status_var.get())
+        a.close()
+
     def test_add_channels_and_keep_defaults(self):
         a, path = self.app, self.dir / "p.json"
         self.assertEqual([a.notebook.tab(t, "text") for t in a.notebook.tabs()],
